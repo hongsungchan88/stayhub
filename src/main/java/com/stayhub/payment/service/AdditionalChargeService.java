@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 추가 요금 업무 로직.
  *
- * <p>컨트롤러에게 요청 DTO 를 받아 엔티티를 만들거나 고치고, 결과를 응답 DTO 로 바꿔 돌려줍니다.
+ * <p>컨트롤러에게 요청 DTO를 받아 엔티티를 만들거나 고치고, 결과를 응답 DTO로 바꿔 돌려줍니다.
  * 엔티티는 이 클래스 밖으로 나가지 않습니다.
  *
  * <p><b>트랜잭션 규칙</b> — 클래스에 {@code @Transactional(readOnly = true)}, 쓰기 메서드(등록·수정)에만 {@code @Transactional}.
@@ -117,14 +117,14 @@ public class AdditionalChargeService {
 				request.paymentId(),
 				request.isSettled()
 		);
-		// save() 를 부르지 않아도 트랜잭션이 끝날 때 바뀐 값이 자동으로 DB 에 반영됩니다. (변경 감지)
+		// save()를 부르지 않아도 트랜잭션이 끝날 때 바뀐 값이 자동으로 DB에 반영됩니다. (변경 감지)
 		// 다만 수정일시(updatedAt)는 반영되는 순간에 채워지므로, 응답에 새 값을 담으려고 먼저 반영합니다.
 		additionalChargeRepository.flush();
 		return toResponse(additionalCharge);
 	}
 
 	/**
-	 * 이 예약에 미정산(is_settled = FALSE) 추가 요금이 있는지 알려 줍니다 (PAY-002, RSV-004).
+	 * 이 예약에 미정산(is_settled = FALSE) 추가 요금이 있는지 알려 줍니다(PAY-002, RSV-004).
 	 * 체크아웃 화면에서 [체크아웃] 버튼을 비활성으로 둘지 정할 때 씁니다(SCR-RSV-05).
 	 */
 	public boolean hasUnsettledCharges(Long reservationId) {
@@ -132,7 +132,7 @@ public class AdditionalChargeService {
 	}
 
 	/**
-	 * 체크아웃 전 확인 (PAY-002 "미납 시 체크아웃 보류", RSV-004 "미정산 금액 존재 시 체크아웃 차단").
+	 * 체크아웃 전 확인(PAY-002 "미납 시 체크아웃 보류", RSV-004 "미정산 금액 존재 시 체크아웃 차단").
 	 * 미정산 추가 요금이 있으면 BusinessException을 던집니다.
 	 *
 	 * <p>{@code ReservationService.changeStatus}의 CHECKED_OUT 처리에서 상태를 바꾸기 전에 부릅니다.
@@ -144,13 +144,16 @@ public class AdditionalChargeService {
 		}
 	}
 
-	/** 취소·노쇼 예약이면 BusinessException. 예약을 찾지 못하면 따로 막지 않습니다(예약 확인은 예약 담당 API 몫). */
+	/**
+	 * 없는 예약이거나 취소·노쇼 예약이면 BusinessException.
+	 * 정책정의서 "테이블 참조(FK) 표현"에 따라 참조 대상이 있는지 서비스에서 확인합니다.
+	 */
 	private void validateReservationOpen(Long reservationId) {
-		reservationRepository.findById(reservationId)
-				.filter(r -> CLOSED_STATUSES.contains(r.getStatus()))
-				.ifPresent(r -> {
-					throw new BusinessException("취소되거나 노쇼 처리된 예약에는 추가 요금을 등록할 수 없습니다.");
-				});
+		Reservation reservation = reservationRepository.findById(reservationId)
+				.orElseThrow(() -> new BusinessException("예약을 찾을 수 없습니다."));
+		if (CLOSED_STATUSES.contains(reservation.getStatus())) {
+			throw new BusinessException("취소되거나 노쇼 처리된 예약에는 추가 요금을 등록할 수 없습니다.");
+		}
 	}
 
 	/** 응답으로 바꿉니다. 예약 번호·손님 이름을 채우려고 예약을 찾습니다. */
@@ -160,7 +163,7 @@ public class AdditionalChargeService {
 	}
 
 	/**
-	 * 합산 정보를 확인합니다 (PAY-002). 합산하면 같은 예약의 결제를 지정해야 하고, 합산하지 않으면 결제를 지정할 수 없습니다.
+	 * 합산 정보를 확인합니다(PAY-002). 합산하면 같은 예약의 결제를 지정해야 하고, 합산하지 않으면 결제를 지정할 수 없습니다.
 	 * 이 확인이 없으면 다른 예약의 결제 합계에 금액이 더해질 수 있습니다.
 	 * 합산은 결제 완료(COMPLETED) 결제에만 합니다. 실패·환불 중·환불된 결제에 더하면 받을 수 없는 금액이 합계에 잡힙니다.
 	 */

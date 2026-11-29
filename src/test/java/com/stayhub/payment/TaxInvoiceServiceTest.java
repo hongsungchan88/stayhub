@@ -28,8 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 세금 계산서/현금 영수증 서비스 테스트.
  *
- * <p>실제 DB(application-local.yml 의 MySQL)에 붙어서 등록·조회·수정이 제대로 되는지 확인합니다.
- * {@code @Transactional} 이 붙어 있어서 테스트가 끝나면 넣었던 데이터가 전부 되돌려집니다(롤백).
+ * <p>실제 DB(application-local.yml의 MySQL)에 붙어서 등록·조회·수정이 제대로 되는지 확인합니다.
+ * {@code @Transactional}이 붙어 있어서 테스트가 끝나면 넣었던 데이터가 전부 되돌려집니다(롤백).
  * 삭제 기능이 없는 테이블이라 삭제 테스트는 없습니다.
  */
 @SpringBootTest
@@ -45,12 +45,18 @@ class TaxInvoiceServiceTest {
 	@Autowired
 	private PaymentRepository paymentRepository;
 
+	/** 문서를 걸 결제 두 개(결제 완료). */
+	private Long paymentId;
+	private Long otherPaymentId;
+
 	@BeforeEach
 	void setUp() {
-		// 개발 DB 에 이미 들어 있는 데이터 때문에 결과가 흔들리지 않도록 테스트 안에서만 비웁니다.
-		// @Transactional 이라 테스트가 끝나면 지운 것까지 원래대로 돌아옵니다.
+		// 개발 DB에 이미 들어 있는 데이터 때문에 결과가 흔들리지 않도록 테스트 안에서만 비웁니다.
+		// @Transactional이라 테스트가 끝나면 지운 것까지 원래대로 돌아옵니다.
 		// 경고: @Transactional을 지우면 개발 DB의 이 테이블이 실제로 비워집니다. 지우지 마세요.
 		taxInvoiceRepository.deleteAll();
+		paymentId = savePayment(PaymentStatus.COMPLETED);
+		otherPaymentId = savePayment(PaymentStatus.COMPLETED);
 	}
 
 	@Test
@@ -72,10 +78,10 @@ class TaxInvoiceServiceTest {
 		TaxInvoiceResponse created = taxInvoiceService.create(cashReceiptRequest());
 
 		taxInvoiceService.update(created.id(), new TaxInvoiceUpdateRequest(
-				2L, TaxInvoiceIssueType.TAX_INVOICE, "123-45-67890", "스테이허브상사", null, null));
+				otherPaymentId, TaxInvoiceIssueType.TAX_INVOICE, "123-45-67890", "스테이허브상사", null, null));
 
 		TaxInvoiceResponse found = taxInvoiceService.getDetail(created.id());
-		assertThat(found.paymentId()).isEqualTo(2L);
+		assertThat(found.paymentId()).isEqualTo(otherPaymentId);
 		assertThat(found.issueType()).isEqualTo(TaxInvoiceIssueType.TAX_INVOICE);
 		assertThat(found.businessNumber()).isEqualTo("123-45-67890");
 		assertThat(found.businessName()).isEqualTo("스테이허브상사");
@@ -83,16 +89,32 @@ class TaxInvoiceServiceTest {
 	}
 
 	@Test
-	@DisplayName("세금 계산서인데 사업자 등록 번호가 없으면 BusinessException 이 난다")
+	@DisplayName("세금 계산서인데 사업자 등록 번호가 없으면 BusinessException이 난다")
 	void taxInvoiceWithoutBusinessNumberThrows() {
 		assertThatThrownBy(() -> taxInvoiceService.create(new TaxInvoiceCreateRequest(
-				1L, TaxInvoiceIssueType.TAX_INVOICE, null, "스테이허브상사", null, null)))
+				paymentId, TaxInvoiceIssueType.TAX_INVOICE, null, "스테이허브상사", null, null)))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("세금 계산서는 사업자 등록 번호를 입력해야 합니다.");
 	}
 
 	@Test
-	@DisplayName("없는 항목을 상세 조회하면 BusinessException 이 난다")
+	@DisplayName("없는 결제로 등록·수정하면 BusinessException이 나고, 문서는 그대로다")
+	void missingPaymentThrows() {
+		assertThatThrownBy(() -> invoiceOf(99999L))
+				.isInstanceOf(BusinessException.class)
+				.hasMessage("결제 내역을 찾을 수 없습니다.");
+		assertThat(taxInvoiceRepository.count()).isZero();
+
+		TaxInvoiceResponse created = taxInvoiceService.create(cashReceiptRequest());
+		assertThatThrownBy(() -> taxInvoiceService.update(created.id(), new TaxInvoiceUpdateRequest(
+				99999L, TaxInvoiceIssueType.CASH_RECEIPT, null, null, "010-1234-5678", null)))
+				.isInstanceOf(BusinessException.class)
+				.hasMessage("결제 내역을 찾을 수 없습니다.");
+		assertThat(taxInvoiceService.getDetail(created.id()).paymentId()).isEqualTo(paymentId);
+	}
+
+	@Test
+	@DisplayName("없는 항목을 상세 조회하면 BusinessException이 난다")
 	void getMissingThrows() {
 		assertThatThrownBy(() -> taxInvoiceService.getDetail(99999L))
 				.isInstanceOf(BusinessException.class)
@@ -125,7 +147,9 @@ class TaxInvoiceServiceTest {
 	@Test
 	@DisplayName("없는 결제의 문서는 발행할 수 없다")
 	void issueWithMissingPaymentThrows() {
-		TaxInvoiceResponse created = invoiceOf(99999L);
+		Long removedPaymentId = savePayment(PaymentStatus.COMPLETED);
+		TaxInvoiceResponse created = invoiceOf(removedPaymentId);
+		paymentRepository.deleteById(removedPaymentId);
 
 		assertThatThrownBy(() -> change(created.id(), TaxInvoiceIssueStatus.ISSUED, null))
 				.isInstanceOf(BusinessException.class)
@@ -155,7 +179,7 @@ class TaxInvoiceServiceTest {
 	}
 
 	@Test
-	@DisplayName("허용하지 않은 발행 상태 변경은 BusinessException 이 난다")
+	@DisplayName("허용하지 않은 발행 상태 변경은 BusinessException이 난다")
 	void invalidTransitionsThrow() {
 		String message = "발행 상태를 바꿀 수 없습니다. 요청 → 발행 완료 또는 실패, 실패 → 재요청만 가능합니다.";
 		TaxInvoiceResponse created = invoiceOf(savePayment(PaymentStatus.COMPLETED));
@@ -180,7 +204,7 @@ class TaxInvoiceServiceTest {
 		change(created.id(), TaxInvoiceIssueStatus.ISSUED, null);
 
 		assertThatThrownBy(() -> taxInvoiceService.update(created.id(), new TaxInvoiceUpdateRequest(
-				2L, TaxInvoiceIssueType.CASH_RECEIPT, null, null, "010-0000-0000", null)))
+				otherPaymentId, TaxInvoiceIssueType.CASH_RECEIPT, null, null, "010-0000-0000", null)))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("발행 완료된 문서는 수정할 수 없습니다.");
 	}
@@ -204,6 +228,6 @@ class TaxInvoiceServiceTest {
 	/** 테스트용 등록 요청 — 현금 영수증이라 사업자 정보 없이 고객 휴대 전화 번호만. */
 	private TaxInvoiceCreateRequest cashReceiptRequest() {
 		return new TaxInvoiceCreateRequest(
-				1L, TaxInvoiceIssueType.CASH_RECEIPT, null, null, "010-1234-5678", null);
+				paymentId, TaxInvoiceIssueType.CASH_RECEIPT, null, null, "010-1234-5678", null);
 	}
 }
