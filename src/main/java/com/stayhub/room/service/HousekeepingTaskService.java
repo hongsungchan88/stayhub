@@ -1,6 +1,10 @@
 package com.stayhub.room.service;
 
+import com.stayhub.account.entity.User;
+import com.stayhub.account.entity.UserRole;
+import com.stayhub.account.repository.UserRepository;
 import com.stayhub.common.BusinessException;
+import com.stayhub.common.EntityStatus;
 import com.stayhub.common.PageResponse;
 import com.stayhub.room.dto.HousekeepingTaskCreateRequest;
 import com.stayhub.room.dto.HousekeepingTaskResponse;
@@ -27,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 청소/점검 작업 스케줄 업무 로직.
  *
- * <p>컨트롤러에게 요청 DTO 를 받아 엔티티를 만들거나 고치고, 결과를 응답 DTO 로 바꿔 돌려줍니다.
+ * <p>컨트롤러에게 요청 DTO를 받아 엔티티를 만들거나 고치고, 결과를 응답 DTO로 바꿔 돌려줍니다.
  * 엔티티는 이 클래스 밖으로 나가지 않습니다.
  *
  * <p><b>트랜잭션 규칙</b> — 클래스에 {@code @Transactional(readOnly = true)}, 쓰기 메서드(등록·수정·상태 변경)에만 {@code @Transactional}.
@@ -51,15 +55,18 @@ public class HousekeepingTaskService {
 	private final HousekeepingTaskRepository housekeepingTaskRepository;
 	private final RoomRepository roomRepository;
 	private final RoomService roomService;
+	private final UserRepository userRepository;
 
 	public HousekeepingTaskService(
 			HousekeepingTaskRepository housekeepingTaskRepository,
 			RoomRepository roomRepository,
-			RoomService roomService
+			RoomService roomService,
+			UserRepository userRepository
 	) {
 		this.housekeepingTaskRepository = housekeepingTaskRepository;
 		this.roomRepository = roomRepository;
 		this.roomService = roomService;
+		this.userRepository = userRepository;
 	}
 
 	/**
@@ -77,10 +84,11 @@ public class HousekeepingTaskService {
 		return HousekeepingTaskResponse.from(findOrThrow(id));
 	}
 
-	/** 등록. 없는 객실이면 BusinessException. */
+	/** 등록. 없는 객실이거나 배정할 수 없는 스태프면 BusinessException. */
 	@Transactional
 	public HousekeepingTaskResponse create(HousekeepingTaskCreateRequest request) {
 		checkRoomExists(request.roomId());
+		checkAssignableStaff(request.assignedStaffId());
 		HousekeepingTask housekeepingTask = HousekeepingTask.create(
 				request.roomId(),
 				request.taskType(),
@@ -94,11 +102,12 @@ public class HousekeepingTaskService {
 		return HousekeepingTaskResponse.from(saved);
 	}
 
-	/** 수정. 없는 항목이거나 없는 객실이면 BusinessException. */
+	/** 수정. 없는 항목이거나 없는 객실이거나 배정할 수 없는 스태프면 BusinessException. */
 	@Transactional
 	public HousekeepingTaskResponse update(Long id, HousekeepingTaskUpdateRequest request) {
 		HousekeepingTask housekeepingTask = findOrThrow(id);
 		checkRoomExists(request.roomId());
+		checkAssignableStaff(request.assignedStaffId());
 		Long previousStaffId = housekeepingTask.getAssignedStaffId();
 		housekeepingTask.update(
 				request.roomId(),
@@ -108,7 +117,7 @@ public class HousekeepingTaskService {
 				request.isReassigned(),
 				request.scheduledAt()
 		);
-		// save() 를 부르지 않아도 트랜잭션이 끝날 때 바뀐 값이 자동으로 DB 에 반영됩니다. (변경 감지)
+		// save()를 부르지 않아도 트랜잭션이 끝날 때 바뀐 값이 자동으로 DB에 반영됩니다. (변경 감지)
 		// 다만 수정일시(updatedAt)는 반영되는 순간에 채워지므로, 응답에 새 값을 담으려고 먼저 반영합니다.
 		housekeepingTaskRepository.flush();
 		if (housekeepingTask.isReassigned() && !Objects.equals(previousStaffId, housekeepingTask.getAssignedStaffId())) {
@@ -121,13 +130,13 @@ public class HousekeepingTaskService {
 	}
 
 	/**
-	 * 작업 상태 변경 (ROM-003). 순서는 SCHEDULED → IN_PROGRESS → COMPLETED 만 허용합니다.
+	 * 작업 상태 변경(ROM-003). 순서는 SCHEDULED → IN_PROGRESS → COMPLETED만 허용합니다.
 	 *
-	 * <p>청소 작업이면 객실 상태도 {@link RoomService#changeStatus} 로 함께 바꿉니다.
-	 * 청소 시작은 CLEANING_NEEDED → CLEANING, 청소 완료는 CLEANING → VACANT 입니다. 점검 작업은 객실 상태를 바꾸지 않습니다.
+	 * <p>청소 작업이면 객실 상태도 {@link RoomService#changeStatus}로 함께 바꿉니다.
+	 * 청소 시작은 CLEANING_NEEDED → CLEANING, 청소 완료는 CLEANING → VACANT입니다. 점검 작업은 객실 상태를 바꾸지 않습니다.
 	 *
 	 * <p>작업과 객실은 한 트랜잭션이라 둘 다 바뀌거나 둘 다 안 바뀝니다. 객실 상태가 기대한 값과 달라 반려되면
-	 * 이 메서드가 전체를 되돌리므로, RoomService 가 남기려던 충돌 이력도 남지 않습니다.
+	 * 이 메서드가 전체를 되돌리므로, RoomService가 남기려던 충돌 이력도 남지 않습니다.
 	 *
 	 * @param changedBy 변경 담당자 ID. 컨트롤러가 로그인 세션에서 꺼내 넘깁니다.
 	 */
@@ -141,13 +150,13 @@ public class HousekeepingTaskService {
 			changeRoomStatus(housekeepingTask.getRoomId(), newStatus, changedBy);
 		}
 		housekeepingTask.changeStatus(newStatus);
-		// 수정일시(updatedAt)를 응답에 담으려고 먼저 반영합니다. (update 와 같은 이유)
+		// 수정일시(updatedAt)를 응답에 담으려고 먼저 반영합니다. (update와 같은 이유)
 		housekeepingTaskRepository.flush();
 		return HousekeepingTaskResponse.from(housekeepingTask);
 	}
 
 	/**
-	 * 체크아웃 후 처리 (ROM-003, RSV-004). 객실을 투숙 중(OCCUPIED) → 청소 필요(CLEANING_NEEDED)로 바꾸고,
+	 * 체크아웃 후 처리(ROM-003, RSV-004). 객실을 투숙 중(OCCUPIED) → 청소 필요(CLEANING_NEEDED)로 바꾸고,
 	 * 그 객실의 청소 작업을 배정됨(SCHEDULED) 상태로 하나 만듭니다.
 	 *
 	 * <p>그 객실에 아직 시작하지 않은 청소 작업(CLEANING, SCHEDULED)이 이미 있으면 새로 만들지 않고,
@@ -181,7 +190,7 @@ public class HousekeepingTaskService {
 				.orElse(null);
 		if (scheduledCleaning != null) {
 			scheduledCleaning.recordCheckout(checkoutTime);
-			// 수정일시(updatedAt)를 응답에 담으려고 먼저 반영합니다. (update 와 같은 이유)
+			// 수정일시(updatedAt)를 응답에 담으려고 먼저 반영합니다. (update와 같은 이유)
 			housekeepingTaskRepository.flush();
 			warnIfUnassigned(scheduledCleaning);
 			return HousekeepingTaskResponse.from(scheduledCleaning);
@@ -235,12 +244,27 @@ public class HousekeepingTaskService {
 	}
 
 	/**
-	 * 작업 대상 객실이 있는지 확인합니다 (정책 42행 — DB FK 대신 서비스에서 참조 대상 확인).
+	 * 작업 대상 객실이 있는지 확인합니다(정책 42행 — DB FK 대신 서비스에서 참조 대상 확인).
 	 * 없으면 상태 변경 때 객실을 못 찾아 실패하므로, 등록·수정 단계에서 먼저 막습니다.
 	 */
 	private void checkRoomExists(Long roomId) {
 		if (!roomRepository.existsById(roomId)) {
 			throw new BusinessException("객실을 찾을 수 없습니다.");
+		}
+	}
+
+	/**
+	 * 담당 스태프는 삭제되지 않은 청소 담당(CLEANING) 계정이어야 합니다. 비워 두면(미배정) 확인하지 않습니다.
+	 * 정책정의서 "테이블 참조(FK) 표현"에 따라 참조 대상이 있는지 서비스에서 확인합니다.
+	 */
+	private void checkAssignableStaff(Long staffId) {
+		if (staffId == null) {
+			return;
+		}
+		User staff = userRepository.findByIdAndStatus(staffId, EntityStatus.ACTIVE)
+				.orElseThrow(() -> new BusinessException("담당 스태프를 찾을 수 없습니다."));
+		if (staff.getRole() != UserRole.CLEANING) {
+			throw new BusinessException("청소 담당 계정에만 작업을 배정할 수 있습니다.");
 		}
 	}
 
