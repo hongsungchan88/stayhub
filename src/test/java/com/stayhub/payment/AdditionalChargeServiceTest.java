@@ -27,8 +27,11 @@ import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @SpringBootTest
 @Transactional
+@ExtendWith(OutputCaptureExtension.class)
 class AdditionalChargeServiceTest {
 
 	@Autowired
@@ -263,6 +267,19 @@ class AdditionalChargeServiceTest {
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("예약을 찾을 수 없습니다.");
 		assertThat(additionalChargeService.getDetail(created.id()).reservationId()).isEqualTo(reservationId);
+	}
+
+	@Test
+	@DisplayName("관리자 알림: 미정산 추가 요금으로 체크아웃이 막히면 관리자 알림 로그를 남긴다")
+	void unsettledCheckoutLogsAlert(CapturedOutput output) {
+		additionalChargeService.checkAllSettled(reservationId);
+		assertThat(output.getOut()).doesNotContain("[관리자 알림] 미정산 추가 요금");
+
+		additionalChargeService.create(createRequest(AdditionalChargeType.MINIBAR));
+		assertThatThrownBy(() -> additionalChargeService.checkAllSettled(reservationId))
+				.isInstanceOf(BusinessException.class);
+		assertThat(output.getOut()).contains(
+				"[관리자 알림] 미정산 추가 요금으로 체크아웃 보류: 예약 ID " + reservationId + ".");
 	}
 
 	/** 테스트용 예약을 저장합니다. status가 있으면 그 상태로 바꿉니다. */
