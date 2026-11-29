@@ -16,6 +16,8 @@ import com.stayhub.payment.entity.PaymentStatus;
 import com.stayhub.payment.repository.PaymentRepository;
 import com.stayhub.payment.service.AdditionalChargeService;
 import com.stayhub.payment.service.PaymentService;
+import com.stayhub.reservation.repository.ReservationRepository;
+import com.stayhub.room.repository.RoomRepository;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,8 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 결제/환불 서비스 테스트.
  *
- * <p>실제 DB(application-local.yml 의 MySQL)에 붙어서 등록·조회·수정이 제대로 되는지 확인합니다.
- * {@code @Transactional} 이 붙어 있어서 테스트가 끝나면 넣었던 데이터가 전부 되돌려집니다(롤백).
+ * <p>실제 DB(application-local.yml의 MySQL)에 붙어서 등록·조회·수정이 제대로 되는지 확인합니다.
+ * {@code @Transactional}이 붙어 있어서 테스트가 끝나면 넣었던 데이터가 전부 되돌려집니다(롤백).
  * 삭제 기능이 없는 테이블이라 삭제 테스트는 없습니다.
  */
 @SpringBootTest
@@ -47,18 +49,30 @@ class PaymentServiceTest {
 	@Autowired
 	private ChannelRepository channelRepository;
 
+	@Autowired
+	private RoomRepository roomRepository;
+
+	@Autowired
+	private ReservationRepository reservationRepository;
+
+	/** 결제를 걸 예약 두 개. */
+	private Long reservationId;
+	private Long otherReservationId;
+
 	@BeforeEach
 	void setUp() {
-		// 개발 DB 에 이미 들어 있는 데이터 때문에 결과가 흔들리지 않도록 테스트 안에서만 비웁니다.
-		// @Transactional 이라 테스트가 끝나면 지운 것까지 원래대로 돌아옵니다.
+		// 개발 DB에 이미 들어 있는 데이터 때문에 결과가 흔들리지 않도록 테스트 안에서만 비웁니다.
+		// @Transactional이라 테스트가 끝나면 지운 것까지 원래대로 돌아옵니다.
 		// 경고: @Transactional을 지우면 개발 DB의 이 테이블이 실제로 비워집니다. 지우지 마세요.
 		paymentRepository.deleteAll();
+		reservationId = ReservationFixture.save(roomRepository, reservationRepository, "PAYSVC-1");
+		otherReservationId = ReservationFixture.save(roomRepository, reservationRepository, "PAYSVC-2");
 	}
 
 	@Test
 	@DisplayName("등록하면 목록에 나온다")
 	void createThenAppearsInList() {
-		PaymentResponse created = paymentService.create(createRequest(1L));
+		PaymentResponse created = paymentService.create(createRequest(reservationId));
 
 		PageResponse<PaymentResponse> all = paymentService.getList(0);
 		assertThat(all.content()).extracting(PaymentResponse::id).containsExactly(created.id());
@@ -72,14 +86,14 @@ class PaymentServiceTest {
 	@Test
 	@DisplayName("수정하면 바뀐 값이 조회된다")
 	void updateIsApplied() {
-		PaymentResponse created = paymentService.create(createRequest(1L));
+		PaymentResponse created = paymentService.create(createRequest(reservationId));
 		Long channelId = ChannelFixture.save(channelRepository, "10.00", true).getId();
 
 		paymentService.update(created.id(), new PaymentUpdateRequest(
-				2L, channelId, "현장 결제", new BigDecimal("200000.00"), "중복 결제 확인 요청"));
+				otherReservationId, channelId, "현장 결제", new BigDecimal("200000.00"), "중복 결제 확인 요청"));
 
 		PaymentResponse found = paymentService.getDetail(created.id());
-		assertThat(found.reservationId()).isEqualTo(2L);
+		assertThat(found.reservationId()).isEqualTo(otherReservationId);
 		assertThat(found.channelId()).isEqualTo(channelId);
 		assertThat(found.paymentMethod()).isEqualTo("현장 결제");
 		assertThat(found.paymentAmount()).isEqualByComparingTo("200000.00");
@@ -89,7 +103,7 @@ class PaymentServiceTest {
 	}
 
 	@Test
-	@DisplayName("없는 항목을 상세 조회하면 BusinessException 이 난다")
+	@DisplayName("없는 항목을 상세 조회하면 BusinessException이 난다")
 	void getMissingThrows() {
 		assertThatThrownBy(() -> paymentService.getDetail(99999L))
 				.isInstanceOf(BusinessException.class)
@@ -133,18 +147,18 @@ class PaymentServiceTest {
 	@Test
 	@DisplayName("수정하면 바뀐 금액·채널로 수수료·실매출을 다시 계산한다")
 	void updateRecalculatesCommission() {
-		PaymentResponse created = paymentService.create(createRequest(1L));
+		PaymentResponse created = paymentService.create(createRequest(reservationId));
 		Long channelId = ChannelFixture.save(channelRepository, "20.00", true).getId();
 
 		PaymentResponse updated = paymentService.update(created.id(), new PaymentUpdateRequest(
-				1L, channelId, "사전 결제", new BigDecimal("200000.00"), null));
+				reservationId, channelId, "사전 결제", new BigDecimal("200000.00"), null));
 
 		assertThat(updated.commissionAmount()).isEqualByComparingTo("40000.00");
 		assertThat(updated.netRevenue()).isEqualByComparingTo("160000.00");
 	}
 
 	@Test
-	@DisplayName("없는 채널로 등록하면 BusinessException 이 난다")
+	@DisplayName("없는 채널로 등록하면 BusinessException이 난다")
 	void missingChannelThrows() {
 		assertThatThrownBy(() -> paymentService.create(paymentRequest(99999L, "100000.00")))
 				.isInstanceOf(BusinessException.class)
@@ -152,9 +166,26 @@ class PaymentServiceTest {
 	}
 
 	@Test
+	@DisplayName("없는 예약으로 등록·수정하면 BusinessException이 나고, 결제는 그대로다")
+	void missingReservationThrows() {
+		assertThatThrownBy(() -> paymentService.create(createRequest(99999L)))
+				.isInstanceOf(BusinessException.class)
+				.hasMessage("예약을 찾을 수 없습니다.");
+		assertThat(paymentRepository.count()).isZero();
+
+		PaymentResponse created = paymentService.create(createRequest(reservationId));
+		Long channelId = created.channelId();
+		assertThatThrownBy(() -> paymentService.update(created.id(), new PaymentUpdateRequest(
+				99999L, channelId, "사전 결제", new BigDecimal("100000.00"), null)))
+				.isInstanceOf(BusinessException.class)
+				.hasMessage("예약을 찾을 수 없습니다.");
+		assertThat(paymentService.getDetail(created.id()).reservationId()).isEqualTo(reservationId);
+	}
+
+	@Test
 	@DisplayName("결제 합계는 합산된 추가 요금만 더하고 결제 금액은 바꾸지 않는다")
 	void totalAddsOnlyMergedCharges() {
-		PaymentResponse payment = paymentService.create(createRequest(1L));
+		PaymentResponse payment = paymentService.create(createRequest(reservationId));
 		additionalChargeService.create(chargeRequest("4000.00", true, payment.id()));
 		additionalChargeService.create(chargeRequest("30000.00", true, payment.id()));
 		additionalChargeService.create(chargeRequest("7000.00", false, null)); // 별도 청구
@@ -170,7 +201,7 @@ class PaymentServiceTest {
 	@Test
 	@DisplayName("합산된 추가 요금이 없으면 결제 합계는 결제 금액과 같다")
 	void totalWithoutMergedCharges() {
-		PaymentResponse payment = paymentService.create(createRequest(1L));
+		PaymentResponse payment = paymentService.create(createRequest(reservationId));
 
 		PaymentTotalResponse total = paymentService.getTotal(payment.id());
 
@@ -179,17 +210,17 @@ class PaymentServiceTest {
 	}
 
 	@Test
-	@DisplayName("없는 결제의 합계를 조회하면 BusinessException 이 난다")
+	@DisplayName("없는 결제의 합계를 조회하면 BusinessException이 난다")
 	void totalOfMissingThrows() {
 		assertThatThrownBy(() -> paymentService.getTotal(99999L))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("결제 내역을 찾을 수 없습니다.");
 	}
 
-	/** 예약 1번에 대한 테스트용 추가 요금 등록 요청. */
+	/** {@code reservationId} 예약에 대한 테스트용 추가 요금 등록 요청. */
 	private AdditionalChargeCreateRequest chargeRequest(String amount, Boolean isMerged, Long paymentId) {
 		return new AdditionalChargeCreateRequest(
-				1L, AdditionalChargeType.MINIBAR, "생수 2병", new BigDecimal(amount), isMerged, paymentId, null);
+				reservationId, AdditionalChargeType.MINIBAR, "생수 2병", new BigDecimal(amount), isMerged, paymentId, null);
 	}
 
 	/** 테스트용 등록 요청. 채널(수수료율 10%)·수단·금액은 테스트마다 중요하지 않아 고정값으로 둡니다. */
@@ -200,6 +231,6 @@ class PaymentServiceTest {
 
 	/** 채널·금액만 다른 테스트용 등록 요청. */
 	private PaymentCreateRequest paymentRequest(Long channelId, String amount) {
-		return new PaymentCreateRequest(1L, channelId, "사전 결제", new BigDecimal(amount), null);
+		return new PaymentCreateRequest(reservationId, channelId, "사전 결제", new BigDecimal(amount), null);
 	}
 }

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.stayhub.channel.repository.ChannelRepository;
 import com.stayhub.common.BusinessException;
 import com.stayhub.common.PageResponse;
+import com.stayhub.common.PropertyScope;
 import com.stayhub.payment.dto.AdditionalChargeCreateRequest;
 import com.stayhub.payment.dto.AdditionalChargeResponse;
 import com.stayhub.payment.dto.AdditionalChargeUpdateRequest;
@@ -16,7 +17,6 @@ import com.stayhub.payment.repository.AdditionalChargeRepository;
 import com.stayhub.payment.repository.PaymentRepository;
 import com.stayhub.payment.service.AdditionalChargeService;
 import com.stayhub.payment.service.PaymentService;
-import com.stayhub.common.PropertyScope;
 import com.stayhub.reservation.entity.Reservation;
 import com.stayhub.reservation.entity.ReservationStatus;
 import com.stayhub.reservation.repository.ReservationRepository;
@@ -35,8 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 추가 요금 서비스 테스트.
  *
- * <p>실제 DB(application-local.yml 의 MySQL)에 붙어서 등록·조회·수정이 제대로 되는지 확인합니다.
- * {@code @Transactional} 이 붙어 있어서 테스트가 끝나면 넣었던 데이터가 전부 되돌려집니다(롤백).
+ * <p>실제 DB(application-local.yml의 MySQL)에 붙어서 등록·조회·수정이 제대로 되는지 확인합니다.
+ * {@code @Transactional}이 붙어 있어서 테스트가 끝나면 넣었던 데이터가 전부 되돌려집니다(롤백).
  * 삭제 기능이 없는 테이블이라 삭제 테스트는 없습니다.
  */
 @SpringBootTest
@@ -64,12 +64,18 @@ class AdditionalChargeServiceTest {
 	@Autowired
 	private RoomRepository roomRepository;
 
+	/** 추가 요금을 걸 예약 두 개. */
+	private Long reservationId;
+	private Long otherReservationId;
+
 	@BeforeEach
 	void setUp() {
-		// 개발 DB 에 이미 들어 있는 데이터 때문에 결과가 흔들리지 않도록 테스트 안에서만 비웁니다.
-		// @Transactional 이라 테스트가 끝나면 지운 것까지 원래대로 돌아옵니다.
+		// 개발 DB에 이미 들어 있는 데이터 때문에 결과가 흔들리지 않도록 테스트 안에서만 비웁니다.
+		// @Transactional이라 테스트가 끝나면 지운 것까지 원래대로 돌아옵니다.
 		// 경고: @Transactional을 지우면 개발 DB의 이 테이블이 실제로 비워집니다. 지우지 마세요.
 		additionalChargeRepository.deleteAll();
+		reservationId = saveReservation("RCHG-A", null).getId();
+		otherReservationId = saveReservation("RCHG-B", null).getId();
 	}
 
 	@Test
@@ -90,13 +96,13 @@ class AdditionalChargeServiceTest {
 	@DisplayName("수정하면 바뀐 값이 조회된다")
 	void updateIsApplied() {
 		AdditionalChargeResponse created = additionalChargeService.create(createRequest(AdditionalChargeType.MINIBAR));
-		Long paymentId = createPayment(2L);
+		Long paymentId = createPayment(otherReservationId);
 
 		additionalChargeService.update(created.id(), new AdditionalChargeUpdateRequest(
-				2L, AdditionalChargeType.LATE_CHECKOUT, "2시간 연장", new BigDecimal("30000.00"), true, paymentId, true));
+				otherReservationId, AdditionalChargeType.LATE_CHECKOUT, "2시간 연장", new BigDecimal("30000.00"), true, paymentId, true));
 
 		AdditionalChargeResponse found = additionalChargeService.getDetail(created.id());
-		assertThat(found.reservationId()).isEqualTo(2L);
+		assertThat(found.reservationId()).isEqualTo(otherReservationId);
 		assertThat(found.chargeType()).isEqualTo(AdditionalChargeType.LATE_CHECKOUT);
 		assertThat(found.description()).isEqualTo("2시간 연장");
 		assertThat(found.amount()).isEqualByComparingTo("30000.00");
@@ -106,7 +112,7 @@ class AdditionalChargeServiceTest {
 	}
 
 	@Test
-	@DisplayName("없는 항목을 상세 조회하면 BusinessException 이 난다")
+	@DisplayName("없는 항목을 상세 조회하면 BusinessException이 난다")
 	void getMissingThrows() {
 		assertThatThrownBy(() -> additionalChargeService.getDetail(99999L))
 				.isInstanceOf(BusinessException.class)
@@ -114,42 +120,42 @@ class AdditionalChargeServiceTest {
 	}
 
 	@Test
-	@DisplayName("합산인데 결제를 지정하지 않으면 BusinessException 이 난다")
+	@DisplayName("합산인데 결제를 지정하지 않으면 BusinessException이 난다")
 	void mergeWithoutPaymentThrows() {
-		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(1L, true, null)))
+		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(reservationId, true, null)))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("합산할 결제를 선택해 주세요.");
 	}
 
 	@Test
-	@DisplayName("합산하지 않는데 결제를 지정하면 BusinessException 이 난다")
+	@DisplayName("합산하지 않는데 결제를 지정하면 BusinessException이 난다")
 	void paymentWithoutMergeThrows() {
-		Long paymentId = createPayment(1L);
+		Long paymentId = createPayment(reservationId);
 
-		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(1L, false, paymentId)))
+		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(reservationId, false, paymentId)))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("합산하지 않는 추가 요금에는 결제를 지정할 수 없습니다.");
 	}
 
 	@Test
-	@DisplayName("없는 결제에 합산하면 BusinessException 이 난다")
+	@DisplayName("없는 결제에 합산하면 BusinessException이 난다")
 	void mergeToMissingPaymentThrows() {
-		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(1L, true, 99999L)))
+		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(reservationId, true, 99999L)))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("합산할 결제 내역을 찾을 수 없습니다.");
 	}
 
 	@Test
-	@DisplayName("다른 예약의 결제에 합산하면 등록·수정 모두 BusinessException 이 난다")
+	@DisplayName("다른 예약의 결제에 합산하면 등록·수정 모두 BusinessException이 난다")
 	void mergeToOtherReservationThrows() {
-		Long otherPaymentId = createPayment(2L);
+		Long otherPaymentId = createPayment(otherReservationId);
 		AdditionalChargeResponse created = additionalChargeService.create(createRequest(AdditionalChargeType.MINIBAR));
 
-		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(1L, true, otherPaymentId)))
+		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(reservationId, true, otherPaymentId)))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("같은 예약의 결제에만 합산할 수 있습니다.");
 		assertThatThrownBy(() -> additionalChargeService.update(created.id(), new AdditionalChargeUpdateRequest(
-				1L, AdditionalChargeType.MINIBAR, "생수 2병", new BigDecimal("4000.00"), true, otherPaymentId, null)))
+				reservationId, AdditionalChargeType.MINIBAR, "생수 2병", new BigDecimal("4000.00"), true, otherPaymentId, null)))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("같은 예약의 결제에만 합산할 수 있습니다.");
 	}
@@ -157,22 +163,22 @@ class AdditionalChargeServiceTest {
 	@Test
 	@DisplayName("결제 완료가 아닌 결제(FAILED·REFUND_REQUESTED)에는 합산할 수 없고, COMPLETED 에는 된다")
 	void mergeOnlyToCompletedPayment() {
-		Long paymentId = createPayment(1L);
+		Long paymentId = createPayment(reservationId);
 		// FAILED 로 바꾸는 흐름이 아직 없어서 테스트에서 직접 넣습니다(TaxInvoiceServiceTest 와 같은 방식).
 		ReflectionTestUtils.setField(paymentRepository.findById(paymentId).orElseThrow(), "paymentStatus", PaymentStatus.FAILED);
 
-		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(1L, true, paymentId)))
+		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(reservationId, true, paymentId)))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("결제 완료 상태의 결제에만 합산할 수 있습니다.");
 
-		Long refundingId = createPayment(1L);
+		Long refundingId = createPayment(reservationId);
 		paymentRepository.findById(refundingId).orElseThrow().changeStatus(PaymentStatus.REFUND_REQUESTED);
-		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(1L, true, refundingId)))
+		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(reservationId, true, refundingId)))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("결제 완료 상태의 결제에만 합산할 수 있습니다.");
 
-		Long completedId = createPayment(1L);
-		assertThat(additionalChargeService.create(mergeRequest(1L, true, completedId)).paymentId()).isEqualTo(completedId);
+		Long completedId = createPayment(reservationId);
+		assertThat(additionalChargeService.create(mergeRequest(reservationId, true, completedId)).paymentId()).isEqualTo(completedId);
 	}
 
 	@Test
@@ -180,16 +186,16 @@ class AdditionalChargeServiceTest {
 	void checkoutBlockedWhileUnsettled() {
 		AdditionalChargeResponse created = additionalChargeService.create(createRequest(AdditionalChargeType.MINIBAR));
 
-		assertThat(additionalChargeService.hasUnsettledCharges(1L)).isTrue();
-		assertThatThrownBy(() -> additionalChargeService.checkAllSettled(1L))
+		assertThat(additionalChargeService.hasUnsettledCharges(reservationId)).isTrue();
+		assertThatThrownBy(() -> additionalChargeService.checkAllSettled(reservationId))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("정산되지 않은 추가 요금이 있어 체크아웃할 수 없습니다. 추가 요금을 먼저 정산해 주세요.");
 
 		additionalChargeService.update(created.id(), new AdditionalChargeUpdateRequest(
-				1L, AdditionalChargeType.MINIBAR, "생수 2병", new BigDecimal("4000.00"), false, null, true));
+				reservationId, AdditionalChargeType.MINIBAR, "생수 2병", new BigDecimal("4000.00"), false, null, true));
 
-		assertThat(additionalChargeService.hasUnsettledCharges(1L)).isFalse();
-		additionalChargeService.checkAllSettled(1L);
+		assertThat(additionalChargeService.hasUnsettledCharges(reservationId)).isFalse();
+		additionalChargeService.checkAllSettled(reservationId);
 	}
 
 	@Test
@@ -197,8 +203,8 @@ class AdditionalChargeServiceTest {
 	void otherReservationDoesNotBlockCheckout() {
 		additionalChargeService.create(createRequest(AdditionalChargeType.MINIBAR)); // 예약 1, 미정산
 
-		assertThat(additionalChargeService.hasUnsettledCharges(2L)).isFalse();
-		additionalChargeService.checkAllSettled(2L);
+		assertThat(additionalChargeService.hasUnsettledCharges(otherReservationId)).isFalse();
+		additionalChargeService.checkAllSettled(otherReservationId);
 	}
 
 	@Test
@@ -243,6 +249,22 @@ class AdditionalChargeServiceTest {
 				.hasMessage("취소되거나 노쇼 처리된 예약에는 추가 요금을 등록할 수 없습니다.");
 	}
 
+	@Test
+	@DisplayName("없는 예약으로 등록·수정하면 BusinessException이 나고, 추가 요금은 그대로다")
+	void missingReservationThrows() {
+		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(99999L, false, null)))
+				.isInstanceOf(BusinessException.class)
+				.hasMessage("예약을 찾을 수 없습니다.");
+		assertThat(additionalChargeRepository.count()).isZero();
+
+		AdditionalChargeResponse created = additionalChargeService.create(createRequest(AdditionalChargeType.MINIBAR));
+		assertThatThrownBy(() -> additionalChargeService.update(created.id(), new AdditionalChargeUpdateRequest(
+				99999L, AdditionalChargeType.MINIBAR, "생수 2병", new BigDecimal("4000.00"), false, null, null)))
+				.isInstanceOf(BusinessException.class)
+				.hasMessage("예약을 찾을 수 없습니다.");
+		assertThat(additionalChargeService.getDetail(created.id()).reservationId()).isEqualTo(reservationId);
+	}
+
 	/** 테스트용 예약을 저장합니다. status가 있으면 그 상태로 바꿉니다. */
 	private Reservation saveReservation(String code, ReservationStatus status) {
 		Long roomId = roomRepository.save(Room.create(
@@ -255,7 +277,7 @@ class AdditionalChargeServiceTest {
 		return reservationRepository.saveAndFlush(reservation);
 	}
 
-	/** 테스트용 결제를 등록하고 ID 를 돌려줍니다. */
+	/** 테스트용 결제를 등록하고 ID를 돌려줍니다. */
 	private Long createPayment(Long reservationId) {
 		Long channelId = ChannelFixture.save(channelRepository, "10.00", true).getId();
 		return paymentService.create(new PaymentCreateRequest(
@@ -271,6 +293,6 @@ class AdditionalChargeServiceTest {
 	/** 테스트용 등록 요청. 예약·금액은 고정값, 합산·정산 여부는 비워서 기본값을 씁니다. */
 	private AdditionalChargeCreateRequest createRequest(AdditionalChargeType chargeType) {
 		return new AdditionalChargeCreateRequest(
-				1L, chargeType, "생수 2병", new BigDecimal("4000.00"), null, null, null);
+				reservationId, chargeType, "생수 2병", new BigDecimal("4000.00"), null, null, null);
 	}
 }
