@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<!--/*
+  회원가입 화면 SCR-ACC-02 (/signup). 로그인 없이 열립니다. 로그인 화면처럼 레이아웃 없는 단독 화면입니다.
+
+  이 화면이 하는 일 (ACC-001, 화면 흐름도 FLW-01 "[회원가입] 클릭 → SCR-ACC-02")
+    ① 아이디 [중복 확인]      GET  /api/signup/check-login-id?loginId=...
+    ② 이메일 [인증코드 받기]   POST /api/signup/email-code          { email }        (보낸 뒤에는 [다시 받기])
+    ③ 6자리 코드 [확인]        POST /api/signup/email-code/verify   { email, code }
+    ④ [가입하기]               POST /api/signup  { loginId, password, name, phoneNumber, email }
+       → 성공하면 완료 토스트를 띄우고 /login 으로 이동. 가입한 계정의 권한은 STAFF 입니다(서버가 정함).
+
+  화면 규칙
+    [가입하기] 는 ① 아이디 확인과 ③ 이메일 인증을 둘 다 마쳐야 눌립니다.
+    확인을 마친 뒤 아이디나 이메일을 고치면 그 확인은 취소되고 다시 해야 합니다.
+    서버가 보낸 문장(중복·만료·5번 틀림 등)은 해당 칸 아래에 그대로 보여 줍니다.
+
+  주의
+    비밀번호 확인 칸은 화면에서만 비교하고 API 로 보내지 않습니다(name 없음, 비밀번호 찾기 화면과 같음).
+    인증코드 칸(name="code")은 ③ 에만 쓰고 ④ 가입 요청에서는 뺍니다.
+    이메일은 실제로 보내지 않고 서버 로그에 코드를 찍습니다(총괄 공지). 시험할 때는 콘솔의 [회원가입 인증코드] 줄을 보세요.
+*/-->
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>회원가입 - stayhub</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@5.15.4/css/all.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/admin-lte@3.2.0/dist/css/adminlte.min.css">
+    <link rel="stylesheet" th:href="@{/css/stayhub.css}">
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.6.0/dist/jquery.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@4.6.1/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/admin-lte@3.2.0/dist/js/adminlte.min.js"></script>
+    <script th:src="@{/js/stayhub.js}"></script>
+</head>
+<body class="hold-transition login-page">
+<div class="login-box" style="width: 420px; max-width: 100%;">
+    <div class="login-logo"><b>stayhub</b></div>
+    <div class="card">
+        <div class="card-body login-card-body">
+            <p class="login-box-msg">회원가입</p>
+
+            <form id="signupForm" novalidate>
+                <div class="alert alert-danger d-none" data-form-error></div>
+
+                <!--/* ① 아이디 */-->
+                <div class="form-group">
+                    <label for="loginId" class="required">아이디</label>
+                    <div class="d-flex">
+                        <div class="flex-grow-1">
+                            <input type="text" class="form-control" id="loginId" name="loginId" maxlength="20" autocomplete="username" autofocus>
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary ml-2 text-nowrap align-self-start" id="checkLoginIdButton">중복 확인</button>
+                    </div>
+                    <small class="form-text text-muted">영문·숫자 4~20자</small>
+                </div>
+
+                <!--/* ② 이메일 */-->
+                <div class="form-group">
+                    <label for="email" class="required">이메일</label>
+                    <div class="d-flex">
+                        <div class="flex-grow-1">
+                            <input type="email" class="form-control" id="email" name="email" maxlength="100" autocomplete="email">
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary ml-2 text-nowrap align-self-start" id="sendCodeButton">인증코드 받기</button>
+                    </div>
+                </div>
+
+                <!--/* ③ 인증코드 (코드를 받은 뒤에만 보임) */-->
+                <div class="form-group d-none" id="codeGroup">
+                    <label for="code" class="required">인증코드</label>
+                    <div class="d-flex">
+                        <div class="flex-grow-1">
+                            <input type="text" class="form-control" id="code" name="code" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+                        </div>
+                        <button type="button" class="btn btn-outline-primary ml-2 text-nowrap align-self-start" id="verifyCodeButton">확인</button>
+                    </div>
+                    <small class="form-text text-muted">이메일로 받은 6자리 숫자를 입력해 주세요.</small>
+                </div>
+
+                <!--/* ④ 나머지 정보 */-->
+                <div class="form-group">
+                    <label for="name" class="required">이름</label>
+                    <input type="text" class="form-control" id="name" name="name" maxlength="50" autocomplete="name">
+                </div>
+                <div class="form-group">
+                    <label for="phoneNumber" class="required">전화번호</label>
+                    <input type="tel" class="form-control" id="phoneNumber" name="phoneNumber" maxlength="20" placeholder="010-1234-5678" autocomplete="tel">
+                </div>
+                <div class="form-group">
+                    <label for="password" class="required">비밀번호</label>
+                    <input type="password" class="form-control" id="password" name="password" autocomplete="new-password">
+                    <small class="form-text text-muted">8자 이상, 특수문자 1개 이상</small>
+                </div>
+                <div class="form-group">
+                    <label for="passwordConfirm" class="required">비밀번호 확인</label>
+                    <input type="password" class="form-control" id="passwordConfirm" autocomplete="new-password">
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-block" id="signupButton" disabled>가입하기</button>
+                <small class="form-text text-muted text-center" id="signupHint">아이디 중복 확인과 이메일 인증을 마치면 가입할 수 있습니다.</small>
+            </form>
+
+            <p class="mt-3 mb-0 text-center">
+                이미 계정이 있나요? <a th:href="@{/login}">로그인</a>
+            </p>
+        </div>
+    </div>
+</div>
+
+<script>
+  const LOGIN_ID_PATTERN = /^[A-Za-z0-9]{4,20}$/;
+
+  const signupForm = document.getElementById('signupForm');
+  const loginIdInput = document.getElementById('loginId');
+  const emailInput = document.getElementById('email');
+  const codeInput = document.getElementById('code');
+  const codeGroup = document.getElementById('codeGroup');
+  const sendCodeButton = document.getElementById('sendCodeButton');
+  const signupButton = document.getElementById('signupButton');
+
+  // 확인을 마친 값. 칸의 값이 이것과 다르면(고쳤으면) 다시 확인해야 합니다.
+  let checkedLoginId = null;
+  let verifiedEmail = null;
+
+  /** 아이디 확인 + 이메일 인증을 둘 다 마쳤을 때만 [가입하기] 를 켭니다. */
+  function updateSignupButton() {
+    const ready = checkedLoginId !== null && checkedLoginId === loginIdInput.value
+        && verifiedEmail !== null && verifiedEmail === emailInput.value;
+    signupButton.disabled = !ready;
+    document.getElementById('signupHint').classList.toggle('d-none', ready);
+  }
+
+  // 아이디를 고치면 중복 확인을 다시 해야 합니다.
+  loginIdInput.addEventListener('input', () => {
+    checkedLoginId = null;
+    clearField(loginIdInput);
+    updateSignupButton();
+  });
+
+  // 이메일을 고치면 인증을 처음부터 다시 해야 합니다.
+  emailInput.addEventListener('input', () => {
+    verifiedEmail = null;
+    clearField(emailInput);
+    clearField(codeInput);
+    codeInput.value = '';
+    codeGroup.classList.add('d-none');
+    sendCodeButton.textContent = '인증코드 받기';
+    sendCodeButton.disabled = false;
+    updateSignupButton();
+  });
+
+  // ① 아이디 중복 확인
+  const checkLoginIdButton = document.getElementById('checkLoginIdButton');
+  checkLoginIdButton.addEventListener('click', async () => {
+    clearField(loginIdInput);
+    const loginId = loginIdInput.value;
+    if (loginId === '') return showFieldError(loginIdInput, '아이디를 입력해 주세요.');
+    if (!LOGIN_ID_PATTERN.test(loginId)) return showFieldError(loginIdInput, '아이디는 영문·숫자 4~20자로 입력해 주세요.');
+
+    checkLoginIdButton.disabled = true;
+    try {
+      await api('GET', '/api/signup/check-login-id?loginId=' + encodeURIComponent(loginId));
+      checkedLoginId = loginId;
+      showFieldOk(loginIdInput, '사용할 수 있는 아이디입니다.');
+    } catch (error) {
+      if (!error.shown) showFieldError(loginIdInput, error.message);
+    } finally {
+      checkLoginIdButton.disabled = false;
+      updateSignupButton();
+    }
+  });
+
+  // ② 인증코드 받기 / 다시 받기
+  sendCodeButton.addEventListener('click', async () => {
+    clearField(emailInput);
+    if (emailInput.value === '') return showFieldError(emailInput, '이메일을 입력해 주세요.');
+
+    sendCodeButton.disabled = true;
+    try {
+      await api('POST', '/api/signup/email-code', { email: emailInput.value });
+      toast('인증코드를 보냈습니다. 메일을 확인해 주세요.');
+      clearField(codeInput);
+      codeInput.value = '';
+      codeGroup.classList.remove('d-none');
+      sendCodeButton.textContent = '다시 받기';
+      codeInput.focus();
+    } catch (error) {
+      if (!error.shown) showFieldError(emailInput, fieldMessage(error, 'email'));
+    } finally {
+      sendCodeButton.disabled = false;
+    }
+  });
+
+  // ③ 인증코드 확인
+  const verifyCodeButton = document.getElementById('verifyCodeButton');
+  verifyCodeButton.addEventListener('click', async () => {
+    clearField(codeInput);
+    if (!/^\d{6}$/.test(codeInput.value)) return showFieldError(codeInput, '6자리 숫자를 입력해 주세요.');
+
+    verifyCodeButton.disabled = true;
+    try {
+      await api('POST', '/api/signup/email-code/verify', { email: emailInput.value, code: codeInput.value });
+      verifiedEmail = emailInput.value;
+      codeGroup.classList.add('d-none');
+      sendCodeButton.textContent = '인증 완료';
+      sendCodeButton.disabled = true; // 이메일을 고치면 다시 켜집니다
+      showFieldOk(emailInput, '이메일 인증이 완료되었습니다.');
+    } catch (error) {
+      if (!error.shown) showFieldError(codeInput, fieldMessage(error, 'code'));
+    } finally {
+      verifyCodeButton.disabled = false;
+      updateSignupButton();
+    }
+  });
+
+  // ④ 가입하기
+  signupForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (signupButton.disabled) return; // 확인을 안 마쳤는데 Enter 를 누른 경우
+    clearFormError(signupForm);
+
+    const passwordConfirm = document.getElementById('passwordConfirm');
+    if (passwordConfirm.value !== document.getElementById('password').value) {
+      showFieldError(passwordConfirm, '비밀번호가 서로 다릅니다.');
+      return;
+    }
+
+    const { code, ...body } = formToJson(signupForm); // 인증코드는 가입 요청에 넣지 않습니다
+
+    signupButton.disabled = true;
+    try {
+      await api('POST', '/api/signup', body);
+      // 토스트는 로그인 화면으로 넘어가도 이어서 보입니다(stayhub.js).
+      toast('회원가입이 완료되었습니다. 로그인해 주세요.');
+      location.href = '/login';
+    } catch (error) {
+      showFormError(signupForm, error);
+      signupButton.disabled = false;
+    }
+  });
+
+  /* ---------- 이 화면에서만 쓰는 칸 표시 (showFormError 와 같은 모양) ---------- */
+
+  /** 칸 아래 빨간 문구. 버튼 하나만 확인할 때 씁니다(폼 전체를 지우지 않음). */
+  function showFieldError(input, message) {
+    clearField(input);
+    input.classList.add('is-invalid');
+    input.insertAdjacentElement('afterend', feedback('invalid-feedback', message));
+    input.focus();
+  }
+
+  /** 칸 아래 초록 문구 (확인 완료). */
+  function showFieldOk(input, message) {
+    clearField(input);
+    input.classList.add('is-valid');
+    input.insertAdjacentElement('afterend', feedback('valid-feedback', message));
+  }
+
+  function clearField(input) {
+    input.classList.remove('is-invalid', 'is-valid');
+    input.parentElement.querySelectorAll('.invalid-feedback, .valid-feedback').forEach(el => el.remove());
+  }
+
+  function feedback(className, message) {
+    const div = document.createElement('div');
+    div.className = className;
+    div.textContent = message;
+    return div;
+  }
+
+  /** 서버 검증 문구 "email: 이메일 형식이 아닙니다." 에서 앞의 "email: " 를 뗍니다. */
+  function fieldMessage(error, field) {
+    const prefix = field + ': ';
+    return error.message.startsWith(prefix) ? error.message.slice(prefix.length) : error.message;
+  }
+</script>
+</body>
+</html>
