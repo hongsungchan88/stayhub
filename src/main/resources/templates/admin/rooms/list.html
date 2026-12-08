@@ -4,15 +4,17 @@
   가이드북 목록(guidebooks/list.html)을 복사해 만들었습니다. 화면 유형 ① 목록 + ③ 팝업(입력).
 
   이 화면이 하는 일
-    GET /api/rooms?page= 로 20건씩 불러와 표로 그립니다. 상태는 색으로 구분합니다(화면목록정의서 "상태별 색상 구분").
+    GET /api/rooms?page=로 20건씩 불러와 표로 그립니다. 상태는 색으로 구분합니다(화면목록정의서 "상태별 색상 구분").
     [상태 변경] → 팝업 → PUT /api/rooms/{id}/status → 팝업 닫기 → 토스트 → 지금 페이지 다시 불러오기
-    팝업은 열 때 표에 보이던 상태를 previousStatus 로 함께 보냅니다. 그 사이 다른 담당자가 먼저 바꿨으면
+    표 위에는 상태별 객실 수와 지금 입실할 수 있는(빈방) 객실 수를 보여 줍니다(ROM-001 출력 "가용 객실 수 화면 표시").
+    객실 목록 API는 20건씩 주므로 끝 페이지까지 불러 셉니다. 표를 다시 불러올 때마다 함께 다시 셉니다.
+    팝업은 열 때 표에 보이던 상태를 previousStatus로 함께 보냅니다. 그 사이 다른 담당자가 먼저 바꿨으면
     서버가 반려하고(동시 변경 충돌, SCR-ROM-02 "반려 안내"), 그 메시지가 팝업 위에 뜹니다. 변경 담당자는 서버가 로그인 세션에서 넣습니다.
 
   가이드북과 다른 점
     - 등록·수정·삭제 버튼 없음 — 객실 등록·수정 화면은 1차 범위가 아니고, 객실은 삭제 기능이 없는 테이블(유형 ②)
-    - 검색 조건 없음 — 객실 목록 API 에 필터가 없음
-    - 화면목록정의서 비고의 "카드 형태"는 참고 구현에 없는 UI 라 1차는 표 + 상태 색 배지로 만듦
+    - 검색 조건 없음 — 객실 목록 API에 필터가 없음
+    - 화면목록정의서 비고의 "카드 형태"는 참고 구현에 없는 UI라 1차는 표 + 상태 색 배지로 만듦
 */-->
 <html xmlns:th="http://www.thymeleaf.org"
       th:replace="~{admin/layout :: layout('객실 현황 보드', ~{::section})}">
@@ -21,9 +23,9 @@
     <div class="container-fluid">
         <div class="card">
             <div class="card-header d-flex align-items-center flex-wrap" id="legend">
-                <!--/* 상태 색 안내. 아래 STATUS 와 같은 색 */-->
+                <!--/* 상태 색 안내와 상태별 객실 수. 아래 STATUS와 같은 색 */-->
             </div>
-            <div class="card-body p-0">
+            <div class="card-body p-0 table-responsive">
                 <table class="table table-hover mb-0">
                     <thead>
                     <tr>
@@ -43,7 +45,7 @@
         </div>
     </div>
 
-    <!--/* SCR-ROM-02 객실 상태 변경 팝업. layout.html 의 #confirmModal 모양에 form.html 의 입력칸을 넣었습니다 */-->
+    <!--/* SCR-ROM-02 객실 상태 변경 팝업. layout.html의 #confirmModal 모양에 form.html의 입력칸을 넣었습니다 */-->
     <div class="modal fade" id="statusModal" tabindex="-1" role="dialog" aria-labelledby="statusModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered" role="document">
             <div class="modal-content">
@@ -99,15 +101,34 @@
       const statusForm = document.getElementById('statusForm');
       let currentPage = 0;
       let roomId = null; // 팝업이 열려 있는 객실
-      let roomsById = {}; // 지금 페이지의 객실. 버튼에는 id 만 넣고 나머지는 여기서 꺼냅니다
+      let roomsById = {}; // 지금 페이지의 객실. 버튼에는 id만 넣고 나머지는 여기서 꺼냅니다
 
       function badge(status) {
         const s = STATUS[status];
         return s ? `<span class="badge badge-${s.color}">${s.label}</span>` : esc(status);
       }
 
-      document.getElementById('legend').innerHTML = Object.keys(STATUS)
-        .map(key => `<span class="mr-3">${badge(key)}</span>`).join('');
+      // 상태별 객실 수. 처음에는 0으로 그려 두고, 다 센 뒤 다시 그립니다
+      function renderLegend(counts, total) {
+        const legend = Object.keys(STATUS)
+          .map(key => `<span class="mr-3">${badge(key)} ${counts[key] ?? 0}실</span>`).join('');
+        document.getElementById('legend').innerHTML = legend
+          + `<span class="ml-auto">입실 가능 <strong>${counts.VACANT ?? 0}실</strong> / 전체 ${total}실</span>`;
+      }
+
+      renderLegend({}, 0);
+
+      async function loadCounts() {
+        const counts = {};
+        let total = 0;
+        for (let page = 0; ; page++) {
+          const result = await api('GET', `${API_URL}?page=${page}`);
+          for (const room of result.content) counts[room.status] = (counts[room.status] ?? 0) + 1;
+          total += result.content.length;
+          if (page + 1 >= result.totalPages) break;
+        }
+        renderLegend(counts, total);
+      }
 
       async function load(page) {
         try {
@@ -129,12 +150,13 @@
               </td>
             </tr>`);
           renderPagination(document.getElementById('pagination'), result, load);
+          await loadCounts();
         } catch (error) {
           showError(error);
         }
       }
 
-      // 표에 보이던 상태를 previousStatus 로 넣어 둡니다. 그 사이 바뀌었으면 서버가 반려합니다.
+      // 표에 보이던 상태를 previousStatus로 넣어 둡니다. 그 사이 바뀌었으면 서버가 반려합니다.
       function openStatusModal(id) {
         const { status, roomNumber } = roomsById[id];
         roomId = id;
