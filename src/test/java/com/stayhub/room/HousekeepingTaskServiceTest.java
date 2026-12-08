@@ -3,6 +3,9 @@ package com.stayhub.room;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.stayhub.account.entity.User;
+import com.stayhub.account.entity.UserRole;
+import com.stayhub.account.repository.UserRepository;
 import com.stayhub.common.BusinessException;
 import com.stayhub.common.PageResponse;
 import com.stayhub.room.dto.HousekeepingTaskCreateRequest;
@@ -26,19 +29,23 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 청소/점검 작업 스케줄 서비스 테스트.
  *
- * <p>실제 DB(application-local.yml 의 MySQL)에 붙어서 등록·조회·수정이 제대로 되는지 확인합니다.
- * {@code @Transactional} 이 붙어 있어서 테스트가 끝나면 넣었던 데이터가 전부 되돌려집니다(롤백).
+ * <p>실제 DB(application-local.yml의 MySQL)에 붙어서 등록·조회·수정이 제대로 되는지 확인합니다.
+ * {@code @Transactional}이 붙어 있어서 테스트가 끝나면 넣었던 데이터가 전부 되돌려집니다(롤백).
  * 유형 ②(업무 상태 있음) 테이블이라 삭제 테스트는 없습니다.
  */
 @SpringBootTest
 @Transactional
+@ExtendWith(OutputCaptureExtension.class)
 class HousekeepingTaskServiceTest {
 
 	private static final LocalDateTime CHECKOUT_TIME = LocalDateTime.of(2026, 10, 12, 11, 0);
@@ -59,14 +66,23 @@ class HousekeepingTaskServiceTest {
 	@Autowired
 	private RoomStatusLogRepository roomStatusLogRepository;
 
+	@Autowired
+	private UserRepository userRepository;
+
+	/** 작업을 배정할 청소 담당 계정 두 개. */
+	private Long staffId;
+	private Long otherStaffId;
+
 	@BeforeEach
 	void setUp() {
-		// 개발 DB 에 이미 들어 있는 데이터 때문에 결과가 흔들리지 않도록 테스트 안에서만 비웁니다.
-		// @Transactional 이라 테스트가 끝나면 지운 것까지 원래대로 돌아옵니다.
+		// 개발 DB에 이미 들어 있는 데이터 때문에 결과가 흔들리지 않도록 테스트 안에서만 비웁니다.
+		// @Transactional이라 테스트가 끝나면 지운 것까지 원래대로 돌아옵니다.
 		// 경고: @Transactional을 지우면 개발 DB의 이 테이블이 실제로 비워집니다. 지우지 마세요.
 		housekeepingTaskRepository.deleteAll();
 		roomStatusLogRepository.deleteAll();
 		roomRepository.deleteAll();
+		staffId = saveUser("hkstaff01", UserRole.CLEANING);
+		otherStaffId = saveUser("hkstaff02", UserRole.CLEANING);
 	}
 
 	@Test
@@ -92,12 +108,12 @@ class HousekeepingTaskServiceTest {
 
 		LocalDateTime newScheduledAt = SCHEDULED_AT.plusHours(2);
 		housekeepingTaskService.update(created.id(), new HousekeepingTaskUpdateRequest(
-				otherRoomId, HousekeepingTaskType.INSPECTION, CHECKOUT_TIME, 5L, true, newScheduledAt));
+				otherRoomId, HousekeepingTaskType.INSPECTION, CHECKOUT_TIME, otherStaffId, true, newScheduledAt));
 
 		HousekeepingTaskResponse found = housekeepingTaskService.getDetail(created.id());
 		assertThat(found.roomId()).isEqualTo(otherRoomId);
 		assertThat(found.taskType()).isEqualTo(HousekeepingTaskType.INSPECTION);
-		assertThat(found.assignedStaffId()).isEqualTo(5L);
+		assertThat(found.assignedStaffId()).isEqualTo(otherStaffId);
 		assertThat(found.isReassigned()).isTrue();
 		assertThat(found.scheduledAt()).isEqualTo(newScheduledAt);
 	}
@@ -157,7 +173,7 @@ class HousekeepingTaskServiceTest {
 	void checkoutReusesScheduledCleaning() {
 		Long roomId = occupiedRoom();
 		HousekeepingTaskResponse planned = housekeepingTaskService.create(
-				new HousekeepingTaskCreateRequest(roomId, HousekeepingTaskType.CLEANING, CHECKOUT_TIME.minusHours(1), 9L, null, SCHEDULED_AT));
+				new HousekeepingTaskCreateRequest(roomId, HousekeepingTaskType.CLEANING, CHECKOUT_TIME.minusHours(1), staffId, null, SCHEDULED_AT));
 
 		HousekeepingTaskResponse task = housekeepingTaskService.createCheckoutCleaning(roomId, CHECKOUT_TIME, 7L);
 
@@ -166,7 +182,7 @@ class HousekeepingTaskServiceTest {
 		assertThat(task.status()).isEqualTo(HousekeepingTaskStatus.SCHEDULED);
 		assertThat(task.checkoutTime()).isEqualTo(CHECKOUT_TIME);
 		assertThat(task.scheduledAt()).isEqualTo(SCHEDULED_AT);
-		assertThat(task.assignedStaffId()).isEqualTo(9L);
+		assertThat(task.assignedStaffId()).isEqualTo(staffId);
 		assertThat(roomService.getDetail(roomId).status()).isEqualTo(RoomStatus.CLEANING_NEEDED);
 
 		// 그 작업으로 바로 청소를 시작할 수 있다
@@ -316,13 +332,88 @@ class HousekeepingTaskServiceTest {
 		return housekeepingTaskService.changeStatus(taskId, new HousekeepingTaskStatusChangeRequest(newStatus), 7L);
 	}
 
+	@Test
+	@DisplayName("관리자 알림: 체크아웃으로 담당 스태프 없는 청소 작업이 생기면 미배정 로그를 남기고, 미리 배정한 작업을 쓰면 남기지 않는다")
+	void checkoutWithoutStaffLogsAlert(CapturedOutput output) {
+		HousekeepingTaskResponse unassigned = housekeepingTaskService.createCheckoutCleaning(occupiedRoom(), CHECKOUT_TIME, 7L);
+		assertThat(output.getOut()).contains(
+				"[관리자 알림] 청소 담당 스태프 미배정: 작업 ID " + unassigned.id() + ", 객실 HK-101.");
+
+		Long roomId = createRoom("HK-102");
+		roomService.changeStatus(roomId, new RoomStatusChangeRequest(RoomStatus.VACANT, RoomStatus.OCCUPIED, "체크인"), 1L);
+		HousekeepingTaskResponse planned = housekeepingTaskService.create(
+				new HousekeepingTaskCreateRequest(roomId, HousekeepingTaskType.CLEANING, CHECKOUT_TIME, staffId, null, SCHEDULED_AT));
+		housekeepingTaskService.createCheckoutCleaning(roomId, CHECKOUT_TIME, 7L);
+		assertThat(output.getOut()).doesNotContain("미배정: 작업 ID " + planned.id() + ",");
+	}
+
+	@Test
+	@DisplayName("관리자 알림: 같은 스태프에게 같은 배정 일시의 끝나지 않은 작업이 겹치면 일정 중복 로그를 남기고, 등록은 막지 않는다")
+	void doubleBookingLogsAlert(CapturedOutput output) {
+		Long roomId = createRoom();
+		Long otherRoomId = createRoom("HK-102");
+		HousekeepingTaskResponse first = housekeepingTaskService.create(
+				new HousekeepingTaskCreateRequest(roomId, null, CHECKOUT_TIME, staffId, null, SCHEDULED_AT));
+		HousekeepingTaskResponse otherTime = housekeepingTaskService.create(
+				new HousekeepingTaskCreateRequest(otherRoomId, null, CHECKOUT_TIME, staffId, null, SCHEDULED_AT.plusHours(1)));
+		assertThat(output.getOut()).doesNotContain("[관리자 알림] 청소 일정 중복");
+
+		HousekeepingTaskResponse second = housekeepingTaskService.create(
+				new HousekeepingTaskCreateRequest(otherRoomId, null, CHECKOUT_TIME, staffId, null, SCHEDULED_AT));
+		assertThat(output.getOut()).contains("[관리자 알림] 청소 일정 중복: 스태프 ID " + staffId + ", 배정 일시 " + SCHEDULED_AT
+				+ ", 작업 ID " + second.id() + ", 겹치는 작업 ID [" + first.id() + "]");
+		assertThat(housekeepingTaskRepository.count()).isEqualTo(3);
+		assertThat(output.getOut()).doesNotContain("겹치는 작업 ID [" + otherTime.id() + "]");
+	}
+
+	@Test
+	@DisplayName("관리자 알림: 재배정으로 담당 스태프가 바뀌면 재배정 로그를 남긴다")
+	void reassignLogsAlert(CapturedOutput output) {
+		Long roomId = createRoom();
+		HousekeepingTaskResponse task = housekeepingTaskService.create(
+				new HousekeepingTaskCreateRequest(roomId, null, CHECKOUT_TIME, staffId, null, SCHEDULED_AT));
+
+		housekeepingTaskService.update(task.id(), new HousekeepingTaskUpdateRequest(
+				roomId, null, CHECKOUT_TIME, staffId, true, SCHEDULED_AT.plusHours(1)));
+		assertThat(output.getOut()).doesNotContain("[관리자 알림] 청소 작업 재배정");
+
+		housekeepingTaskService.update(task.id(), new HousekeepingTaskUpdateRequest(
+				roomId, null, CHECKOUT_TIME, otherStaffId, true, SCHEDULED_AT.plusHours(1)));
+		assertThat(output.getOut()).contains(
+				"[관리자 알림] 청소 작업 재배정: 작업 ID " + task.id() + ", 객실 HK-101, 스태프 ID " + staffId + " → " + otherStaffId);
+	}
+
+	@Test
+	@DisplayName("없는 스태프나 청소 담당이 아닌 계정에는 배정할 수 없다")
+	void assignOnlyCleaningStaff() {
+		Long roomId = createRoom();
+		Long frontId = saveUser("hkfront01", UserRole.FRONT);
+
+		assertThatThrownBy(() -> housekeepingTaskService.create(
+				new HousekeepingTaskCreateRequest(roomId, null, CHECKOUT_TIME, 99999L, null, SCHEDULED_AT)))
+				.isInstanceOf(BusinessException.class)
+				.hasMessage("담당 스태프를 찾을 수 없습니다.");
+		assertThatThrownBy(() -> housekeepingTaskService.create(
+				new HousekeepingTaskCreateRequest(roomId, null, CHECKOUT_TIME, frontId, null, SCHEDULED_AT)))
+				.isInstanceOf(BusinessException.class)
+				.hasMessage("청소 담당 계정에만 작업을 배정할 수 있습니다.");
+		assertThat(housekeepingTaskRepository.count()).isZero();
+
+		HousekeepingTaskResponse task = housekeepingTaskService.create(createRequest(roomId));
+		assertThatThrownBy(() -> housekeepingTaskService.update(task.id(), new HousekeepingTaskUpdateRequest(
+				roomId, null, CHECKOUT_TIME, frontId, true, SCHEDULED_AT)))
+				.isInstanceOf(BusinessException.class)
+				.hasMessage("청소 담당 계정에만 작업을 배정할 수 있습니다.");
+		assertThat(housekeepingTaskService.getDetail(task.id()).assignedStaffId()).isNull();
+	}
+
 	private void assertInvalidTransition(Long taskId, HousekeepingTaskStatus newStatus) {
 		assertThatThrownBy(() -> changeTaskStatus(taskId, newStatus))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("작업 상태는 배정됨 → 진행 중 → 완료 순서로만 바꿀 수 있습니다.");
 	}
 
-	/** 빈방(VACANT) 객실을 만들고 ID 를 돌려줍니다. */
+	/** 빈방(VACANT) 객실을 만들고 ID를 돌려줍니다. */
 	private Long createRoom() {
 		return createRoom("HK-101");
 	}
@@ -331,7 +422,7 @@ class HousekeepingTaskServiceTest {
 		return roomService.create(new RoomCreateRequest(roomNumber, "싱글", new BigDecimal("50000.00"), 1)).id();
 	}
 
-	/** 체크아웃이 끝나 청소 필요(CLEANING_NEEDED) 상태인 객실을 만들고 ID 를 돌려줍니다. */
+	/** 체크아웃이 끝나 청소 필요(CLEANING_NEEDED) 상태인 객실을 만들고 ID를 돌려줍니다. */
 	private Long roomNeedingCleaning() {
 		Long roomId = createRoom();
 		roomService.changeStatus(roomId, new RoomStatusChangeRequest(
@@ -356,5 +447,11 @@ class HousekeepingTaskServiceTest {
 	/** 테스트용 등록 요청. 유형·스태프·재배정은 비워서 기본값을 쓰고, 시각은 고정값으로 둡니다. */
 	private HousekeepingTaskCreateRequest createRequest(Long roomId) {
 		return new HousekeepingTaskCreateRequest(roomId, null, CHECKOUT_TIME, null, null, SCHEDULED_AT);
+	}
+
+	/** 계정을 만들고 ID를 돌려줍니다. */
+	private Long saveUser(String loginId, UserRole role) {
+		return userRepository.save(User.create(
+				loginId, "encoded", "테스트 " + loginId, "010-0000-0000", loginId + "@test.com", role)).getId();
 	}
 }
