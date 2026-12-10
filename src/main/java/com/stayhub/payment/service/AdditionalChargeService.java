@@ -106,7 +106,10 @@ public class AdditionalChargeService {
 		if (!Objects.equals(additionalCharge.getReservationId(), request.reservationId())) {
 			validateReservationOpen(request.reservationId());
 		}
-		validateMerge(request.reservationId(), request.isMerged(), request.paymentId());
+		// 합산 정보(예약·합산 여부·결제)를 바꿀 때만 확인합니다. 이미 합산된 요금은 그 결제가 환불 요청·환불된 뒤에도 정산 처리할 수 있어야 합니다
+		if (isMergeChanged(additionalCharge, request)) {
+			validateMerge(request.reservationId(), request.isMerged(), request.paymentId());
+		}
 
 		additionalCharge.update(
 				request.reservationId(),
@@ -185,6 +188,13 @@ public class AdditionalChargeService {
 		if (payment.getPaymentStatus() != PaymentStatus.COMPLETED) {
 			throw new BusinessException("결제 완료 상태의 결제에만 합산할 수 있습니다.");
 		}
+	}
+
+	/** 수정 요청이 예약·합산 여부·합산할 결제 중 하나라도 바꾸는지. */
+	private static boolean isMergeChanged(AdditionalCharge additionalCharge, AdditionalChargeUpdateRequest request) {
+		return !Objects.equals(additionalCharge.getReservationId(), request.reservationId())
+				|| additionalCharge.isMerged() != Boolean.TRUE.equals(request.isMerged())
+				|| !Objects.equals(additionalCharge.getPaymentId(), request.paymentId());
 	}
 
 	/** 항목 하나를 찾습니다. 없으면 예외. */
