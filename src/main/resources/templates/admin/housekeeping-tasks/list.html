@@ -78,9 +78,9 @@
                             <input type="datetime-local" id="scheduledAt" name="scheduledAt" class="form-control">
                         </div>
                         <div class="form-group">
-                            <label for="assignedStaffId">담당 스태프 ID</label>
-                            <input type="number" id="assignedStaffId" name="assignedStaffId" class="form-control w-auto" min="1">
-                            <small class="form-text text-muted">비우면 미배정</small>
+                            <label for="assignedStaffId">담당 스태프</label>
+                            <select id="assignedStaffId" name="assignedStaffId" class="form-control"></select>
+                            <small class="form-text text-muted">청소 담당 계정만 나옵니다. 고르지 않으면 미배정</small>
                         </div>
                         <div class="form-check" id="reassignedGroup">
                             <input type="checkbox" id="isReassigned" name="isReassigned" class="form-check-input">
@@ -120,6 +120,7 @@
     <script>
       const API_URL = '/api/housekeeping-tasks';
       const ROOMS_URL = '/api/rooms';
+      const STAFF_URL = '/api/housekeeping-tasks/staff';
       const STATUS = {
         SCHEDULED: { label: '배정됨', color: 'secondary' },
         IN_PROGRESS: { label: '진행 중', color: 'warning' },
@@ -139,6 +140,8 @@
       let currentPage = 0;
       let tasksById = {}; // 지금 페이지의 작업. 버튼에는 id 만 넣고 나머지는 여기서 꺼냅니다
       let roomNumbers = {}; // 객실 ID → 객실 번호
+      let staffList = []; // 청소 담당(이름순)
+      let staffNames = {}; // 청소 담당 ID → 이름
       let editingId = null; // 재배정 중인 작업. 등록이면 null
       let statusTarget = null; // 시작·완료 팝업이 열려 있는 작업
 
@@ -161,6 +164,29 @@
         roomNumbers = Object.fromEntries(rooms.map(room => [room.id, room.roomNumber]));
         document.getElementById('roomId').innerHTML = '<option value="">선택해 주세요</option>' +
           rooms.map(room => `<option value="${room.id}">${esc(room.roomNumber)}</option>`).join('');
+      }
+
+      // 청소 담당 목록을 불러 표의 담당 이름과 팝업의 담당 선택을 만듭니다
+      async function loadStaff() {
+        const staff = await api('GET', STAFF_URL);
+        staffList = staff;
+        staffNames = Object.fromEntries(staff.map(s => [s.id, s.name]));
+        fillStaffOptions(null);
+      }
+
+      // 목록에 없는 담당(삭제·역할 변경된 계정)이 배정된 작업을 재배정할 때는 그 ID도 선택지에 넣어 값이 사라지지 않게 합니다
+      function fillStaffOptions(currentId) {
+        const options = staffList
+          .map(s => `<option value="${s.id}">${esc(s.name)} (#${s.id})</option>`);
+        if (currentId && !(currentId in staffNames)) {
+          options.push(`<option value="${currentId}">#${currentId} (청소 담당 목록에 없음)</option>`);
+        }
+        document.getElementById('assignedStaffId').innerHTML = '<option value="">미배정</option>' + options.join('');
+      }
+
+      function staffLabel(staffId) {
+        if (!staffId) return '<span class="text-muted">미배정</span>';
+        return staffId in staffNames ? `${esc(staffNames[staffId])} <small class="text-muted">#${staffId}</small>` : `#${staffId}`;
       }
 
       function roomLabel(roomId) {
@@ -189,7 +215,7 @@
               <td>${formatDateTime(t.scheduledAt)}</td>
               <td>${roomLabel(t.roomId)}</td>
               <td>${TYPE_LABELS[t.taskType] ?? esc(t.taskType)}</td>
-              <td>${t.assignedStaffId ? `#${t.assignedStaffId}` : '<span class="text-muted">미배정</span>'}</td>
+              <td>${staffLabel(t.assignedStaffId)}</td>
               <td>${formatDateTime(t.checkoutTime)}</td>
               <td>${badge(t.status)}${t.isReassigned ? ' <span class="badge badge-light">재배정</span>' : ''}</td>
               <td>${t.completedAt ? formatDateTime(t.completedAt) : '-'}</td>
@@ -213,6 +239,7 @@
         taskForm.reset();
         document.getElementById('taskModalTitle').textContent = id ? '작업 재배정' : '작업 등록';
         document.getElementById('reassignedGroup').classList.toggle('d-none', !id);
+        fillStaffOptions(id ? tasksById[id].assignedStaffId : null);
         if (id) {
           const t = tasksById[id];
           fillForm(taskForm, {
@@ -230,6 +257,7 @@
         clearFormError(taskForm);
         const body = formToJson(taskForm);
         if (!editingId) body.isReassigned = null; // 등록은 재배정 아님(서버 기본값 false)
+        if (body.assignedStaffId !== null) body.assignedStaffId = Number(body.assignedStaffId); // 선택 칸 값은 글자라 숫자로
         try {
           if (editingId) await api('PUT', `${API_URL}/${editingId}`, body);
           else await api('POST', API_URL, body);
@@ -271,7 +299,7 @@
         }
       });
 
-      loadRooms().catch(showError).finally(() => load(0));
+      Promise.all([loadRooms(), loadStaff()]).catch(showError).finally(() => load(0));
     </script>
 </section>
 </body>

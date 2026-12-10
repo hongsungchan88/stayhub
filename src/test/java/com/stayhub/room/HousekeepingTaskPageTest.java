@@ -46,7 +46,8 @@ class HousekeepingTaskPageTest {
 				.andExpect(content().string(Matchers.containsString("청소 스케줄")))
 				.andExpect(content().string(Matchers.containsString("id=\"taskModal\"")))
 				.andExpect(content().string(Matchers.containsString("id=\"statusModal\"")))
-				.andExpect(content().string(Matchers.containsString("name=\"scheduledAt\"")));
+				.andExpect(content().string(Matchers.containsString("name=\"scheduledAt\"")))
+				.andExpect(content().string(Matchers.containsString("<select id=\"assignedStaffId\"")));
 	}
 
 	private MockHttpSession sessionOf(UserRole role) {

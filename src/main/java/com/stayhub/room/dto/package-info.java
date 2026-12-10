@@ -14,6 +14,7 @@
  *   <li>{@code HousekeepingTaskUpdateRequest} — 청소/점검 작업 수정 요청</li>
  *   <li>{@code HousekeepingTaskStatusChangeRequest} — 청소/점검 작업 상태 변경 요청 (ROM-003)</li>
  *   <li>{@code HousekeepingTaskResponse} — 청소/점검 작업 목록·상세·등록·수정·상태 변경 응답</li>
+ *   <li>{@code HousekeepingStaffResponse} — 청소 담당 목록 응답 (ROM-003)</li>
  * </ul>
  */
 package com.stayhub.room.dto;
