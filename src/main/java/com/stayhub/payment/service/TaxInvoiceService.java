@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 세금 계산서/현금 영수증 업무 로직.
  *
- * <p>컨트롤러에게 요청 DTO 를 받아 엔티티를 만들거나 고치고, 결과를 응답 DTO 로 바꿔 돌려줍니다.
+ * <p>컨트롤러에게 요청 DTO를 받아 엔티티를 만들거나 고치고, 결과를 응답 DTO로 바꿔 돌려줍니다.
  * 엔티티는 이 클래스 밖으로 나가지 않습니다.
  *
  * <p><b>트랜잭션 규칙</b> — 클래스에 {@code @Transactional(readOnly = true)}, 쓰기 메서드(등록·수정·발행 상태 변경)에만 {@code @Transactional}.
@@ -62,9 +62,10 @@ public class TaxInvoiceService {
 		return TaxInvoiceResponse.from(findOrThrow(id));
 	}
 
-	/** 등록. 세금 계산서인데 사업자 등록 번호가 없으면 BusinessException. */
+	/** 등록. 없는 결제이거나, 세금 계산서인데 사업자 등록 번호가 없으면 BusinessException. */
 	@Transactional
 	public TaxInvoiceResponse create(TaxInvoiceCreateRequest request) {
+		checkPaymentExists(request.paymentId());
 		checkBusinessNumber(request.issueType(), request.businessNumber());
 
 		TaxInvoice taxInvoice = TaxInvoice.create(
@@ -85,6 +86,7 @@ public class TaxInvoiceService {
 		if (taxInvoice.getIssueStatus() == TaxInvoiceIssueStatus.ISSUED) {
 			throw new BusinessException("발행 완료된 문서는 수정할 수 없습니다.");
 		}
+		checkPaymentExists(request.paymentId());
 		checkBusinessNumber(request.issueType(), request.businessNumber());
 
 		taxInvoice.update(
@@ -95,14 +97,14 @@ public class TaxInvoiceService {
 				request.customerIdNumber(),
 				request.errorNote()
 		);
-		// save() 를 부르지 않아도 트랜잭션이 끝날 때 바뀐 값이 자동으로 DB 에 반영됩니다. (변경 감지)
+		// save()를 부르지 않아도 트랜잭션이 끝날 때 바뀐 값이 자동으로 DB에 반영됩니다. (변경 감지)
 		// 다만 수정일시(updatedAt)는 반영되는 순간에 채워지므로, 응답에 새 값을 담으려고 먼저 반영합니다.
 		taxInvoiceRepository.flush();
 		return TaxInvoiceResponse.from(taxInvoice);
 	}
 
 	/**
-	 * 발행 상태 변경 (PAY-004). 외부 발행 시스템 연동 없이 처리 결과만 기록합니다.
+	 * 발행 상태 변경(PAY-004). 외부 발행 시스템 연동 없이 처리 결과만 기록합니다.
 	 *
 	 * <p>허용하는 변경은 세 가지입니다.
 	 * <ul>
@@ -131,7 +133,7 @@ public class TaxInvoiceService {
 		} else {
 			throw new BusinessException("발행 상태를 바꿀 수 없습니다. 요청 → 발행 완료 또는 실패, 실패 → 재요청만 가능합니다.");
 		}
-		// 수정일시(updatedAt)를 응답에 담으려고 먼저 반영합니다. (update 와 같은 이유)
+		// 수정일시(updatedAt)를 응답에 담으려고 먼저 반영합니다. (update와 같은 이유)
 		taxInvoiceRepository.flush();
 		return TaxInvoiceResponse.from(taxInvoice);
 	}
@@ -142,6 +144,13 @@ public class TaxInvoiceService {
 				.orElseThrow(() -> new BusinessException("발행할 결제 내역을 찾을 수 없습니다."));
 		if (payment.getPaymentStatus() != PaymentStatus.COMPLETED) {
 			throw new BusinessException("결제 완료 상태에서만 발행할 수 있습니다.");
+		}
+	}
+
+	/** 문서의 결제가 있는지 확인합니다(정책정의서 "테이블 참조(FK) 표현": 참조 대상은 서비스에서 확인). */
+	private void checkPaymentExists(Long paymentId) {
+		if (!paymentRepository.existsById(paymentId)) {
+			throw new BusinessException("결제 내역을 찾을 수 없습니다.");
 		}
 	}
 

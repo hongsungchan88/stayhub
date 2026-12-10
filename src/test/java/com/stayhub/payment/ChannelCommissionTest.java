@@ -19,6 +19,8 @@ import com.stayhub.payment.dto.PaymentCreateRequest;
 import com.stayhub.payment.dto.PaymentResponse;
 import com.stayhub.payment.service.ChannelCommissionService;
 import com.stayhub.payment.service.PaymentService;
+import com.stayhub.reservation.repository.ReservationRepository;
+import com.stayhub.room.repository.RoomRepository;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.DisplayName;
@@ -32,7 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 채널 수수료 설정 테스트 (PAY-003, SCR-PAY-03). 수수료율 수정 API·권한·입력값 검사, 바꾼 비율이 새 결제에 쓰이는지, 화면이 그려지는지 확인합니다.
+ * 채널 수수료 설정 테스트(PAY-003, SCR-PAY-03). 수수료율 수정 API·권한·입력값 검사, 바꾼 비율이 새 결제에 쓰이는지, 화면이 그려지는지 확인합니다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -54,8 +56,14 @@ class ChannelCommissionTest {
 	@Autowired
 	private EntityManager entityManager;
 
+	@Autowired
+	private RoomRepository roomRepository;
+
+	@Autowired
+	private ReservationRepository reservationRepository;
+
 	@Test
-	@DisplayName("호스트가 수수료율·기본 수수료율을 바꾸면 응답과 DB 에 새 값이 들어간다")
+	@DisplayName("호스트가 수수료율·기본 수수료율을 바꾸면 응답과 DB에 새 값이 들어간다")
 	void hostUpdatesRates() throws Exception {
 		Long channelId = ChannelFixture.save(channelRepository, "10.00", true).getId();
 
@@ -75,7 +83,7 @@ class ChannelCommissionTest {
 	}
 
 	@Test
-	@DisplayName("호스트가 아니면 403 이고 값은 바뀌지 않는다")
+	@DisplayName("호스트가 아니면 403이고 값은 바뀌지 않는다")
 	void nonHostForbidden() throws Exception {
 		Long channelId = ChannelFixture.save(channelRepository, "10.00", true).getId();
 
@@ -117,7 +125,7 @@ class ChannelCommissionTest {
 	}
 
 	@Test
-	@DisplayName("0 과 100 은 경계값이라 저장된다")
+	@DisplayName("0과 100은 경계값이라 저장된다")
 	void boundaryRatesAccepted() {
 		Long channelId = ChannelFixture.save(channelRepository, "10.00", true).getId();
 
@@ -172,10 +180,11 @@ class ChannelCommissionTest {
 	}
 
 	private PaymentCreateRequest paymentOf(Long channelId) {
-		return new PaymentCreateRequest(1L, channelId, "사전 결제", new BigDecimal("100000.00"), null);
+		Long reservationId = ReservationFixture.save(roomRepository, reservationRepository, "CHNCOM-" + channelId);
+		return new PaymentCreateRequest(reservationId, channelId, "사전 결제", new BigDecimal("100000.00"), null);
 	}
 
-	/** 영속성 컨텍스트를 비우고 DB 에서 다시 읽음 */
+	/** 영속성 컨텍스트를 비우고 DB에서 다시 읽음 */
 	private Channel reload(Long channelId) {
 		entityManager.flush();
 		entityManager.clear();

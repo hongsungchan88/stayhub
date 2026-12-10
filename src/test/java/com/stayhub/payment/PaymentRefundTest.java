@@ -12,6 +12,7 @@ import com.stayhub.payment.dto.PaymentResponse;
 import com.stayhub.payment.entity.PaymentRefundRule;
 import com.stayhub.payment.entity.PaymentStatus;
 import com.stayhub.payment.service.PaymentService;
+import com.stayhub.reservation.repository.ReservationRepository;
 import com.stayhub.reservation.service.ReservationService;
 import com.stayhub.room.entity.Room;
 import com.stayhub.room.repository.RoomRepository;
@@ -25,10 +26,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 환불 요청·처리·거절 테스트 (PAY-001).
+ * 환불 요청·처리·거절 테스트(PAY-001).
  *
  * <p>환불 요청일은 서버가 오늘 날짜로 넣기 때문에, 체크인 날짜를 오늘 기준으로 잡아 전액·부분을 가릅니다.
- * {@code @Transactional} 이라 테스트가 끝나면 넣은 객실·예약·결제가 전부 되돌려집니다.
+ * {@code @Transactional}이라 테스트가 끝나면 넣은 객실·예약·결제가 전부 되돌려집니다.
  */
 @SpringBootTest
 @Transactional
@@ -48,6 +49,9 @@ class PaymentRefundTest {
 	@Autowired
 	private ChannelRepository channelRepository;
 
+	@Autowired
+	private ReservationRepository reservationRepository;
+
 	private Long roomId;
 	private Long channelId;
 
@@ -60,7 +64,7 @@ class PaymentRefundTest {
 	}
 
 	@Test
-	@DisplayName("환불 요청하면 REFUND_REQUESTED 가 되고 요청일이 오늘로 저장된다")
+	@DisplayName("환불 요청하면 REFUND_REQUESTED가 되고 요청일이 오늘로 저장된다")
 	void requestRefundSavesDate() {
 		Long paymentId = paidFor(TODAY.plusDays(10));
 
@@ -149,16 +153,17 @@ class PaymentRefundTest {
 	@Test
 	@DisplayName("결제의 예약이 없으면 환불 처리를 반려한다")
 	void refundWithoutReservationRejected() {
-		Long paymentId = paymentService.create(new PaymentCreateRequest(
-				-1L, channelId, "사전 결제", new BigDecimal("100000.00"), null)).id();
+		Long paymentId = paidFor(TODAY.plusDays(10));
 		paymentService.requestRefund(paymentId);
+		reservationRepository.deleteById(paymentService.getDetail(paymentId).reservationId());
+		reservationRepository.flush();
 
 		assertThatThrownBy(() -> paymentService.refund(paymentId))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("결제의 예약을 찾을 수 없습니다.");
 	}
 
-	/** 체크인 날짜가 checkIn 인 예약을 만들고, 그 예약에 100,000원 결제를 등록해 결제 ID 를 돌려줍니다. */
+	/** 체크인 날짜가 checkIn인 예약을 만들고, 그 예약에 100,000원 결제를 등록해 결제 ID를 돌려줍니다. */
 	private Long paidFor(LocalDate checkIn) {
 		Long reservationId = reservationService.create(
 				null, "환불테스트", "010-0000-0000", roomId, null, checkIn, checkIn.plusDays(1), null).getId();
