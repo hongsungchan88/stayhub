@@ -1,6 +1,9 @@
 package com.stayhub.payment.controller;
 
+import com.stayhub.account.dto.LoginUser;
+import com.stayhub.account.entity.UserRole;
 import com.stayhub.common.ApiResponse;
+import com.stayhub.common.ForbiddenException;
 import com.stayhub.common.PageResponse;
 import com.stayhub.payment.dto.CancelRefundResponse;
 import com.stayhub.payment.dto.PaymentCreateRequest;
@@ -10,6 +13,8 @@ import com.stayhub.payment.dto.PaymentTotalResponse;
 import com.stayhub.payment.dto.PaymentUpdateRequest;
 import com.stayhub.payment.service.PaymentService;
 import jakarta.validation.Valid;
+import java.util.EnumSet;
+import java.util.Set;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -18,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.SessionAttribute;
 
 /**
  * 결제/환불 API.
@@ -36,10 +42,15 @@ import org.springframework.web.bind.annotation.RestController;
  * PUT    /api/payments/{id}/refund-rejection  환불 거절 (본문: reason)
  * </pre>
  * 삭제 기능이 없는 테이블이라 DELETE API 는 없습니다.
+ *
+ * <p><b>역할 확인</b> — 이 API를 부르는 화면은 결제/환불 내역(SCR-PAY-01)·추가 요금 등록(SCR-PAY-02: 프런트)·영수증/세금계산서(SCR-PAY-04)·예약 상세(SCR-RSV-02)입니다. 화면목록정의서의 접근 권한을 합쳐 호스트·프런트만 허용하고, 아니면 403입니다.
  */
 @RestController
 @RequestMapping("/api/payments")
 public class PaymentController {
+
+	/** 이 API를 부를 수 있는 역할. 클래스 설명의 화면들 접근 권한을 합친 것입니다. */
+	private static final Set<UserRole> ALLOWED_ROLES = EnumSet.of(UserRole.HOST, UserRole.FRONT);
 
 	private final PaymentService paymentService;
 
@@ -49,56 +60,93 @@ public class PaymentController {
 
 	@GetMapping
 	public ApiResponse<PageResponse<PaymentResponse>> getList(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
 			@RequestParam(defaultValue = "0") int page
 	) {
+		requireRole(loginUser);
 		return ApiResponse.success(paymentService.getList(page));
 	}
 
 	/** 고정 경로라 {@code /{id}} 보다 먼저 매칭됩니다. */
 	@GetMapping("/refund-preview")
-	public ApiResponse<CancelRefundResponse> previewCancelRefund(@RequestParam Long reservationId) {
+	public ApiResponse<CancelRefundResponse> previewCancelRefund(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
+			@RequestParam Long reservationId
+	) {
+		requireRole(loginUser);
 		return ApiResponse.success(paymentService.previewCancelRefund(reservationId));
 	}
 
 	@GetMapping("/{id}")
-	public ApiResponse<PaymentResponse> getDetail(@PathVariable Long id) {
+	public ApiResponse<PaymentResponse> getDetail(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
+			@PathVariable Long id
+	) {
+		requireRole(loginUser);
 		return ApiResponse.success(paymentService.getDetail(id));
 	}
 
 	@GetMapping("/{id}/total")
-	public ApiResponse<PaymentTotalResponse> getTotal(@PathVariable Long id) {
+	public ApiResponse<PaymentTotalResponse> getTotal(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
+			@PathVariable Long id
+	) {
+		requireRole(loginUser);
 		return ApiResponse.success(paymentService.getTotal(id));
 	}
 
 	@PostMapping
-	public ApiResponse<PaymentResponse> create(@Valid @RequestBody PaymentCreateRequest request) {
+	public ApiResponse<PaymentResponse> create(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
+			@Valid @RequestBody PaymentCreateRequest request
+	) {
+		requireRole(loginUser);
 		PaymentResponse response = paymentService.create(request);
 		return ApiResponse.success(response);
 	}
 
 	@PutMapping("/{id}")
 	public ApiResponse<PaymentResponse> update(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
 			@PathVariable Long id,
 			@Valid @RequestBody PaymentUpdateRequest request
 	) {
+		requireRole(loginUser);
 		return ApiResponse.success(paymentService.update(id, request));
 	}
 
 	@PutMapping("/{id}/refund-request")
-	public ApiResponse<PaymentResponse> requestRefund(@PathVariable Long id) {
+	public ApiResponse<PaymentResponse> requestRefund(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
+			@PathVariable Long id
+	) {
+		requireRole(loginUser);
 		return ApiResponse.success(paymentService.requestRefund(id));
 	}
 
 	@PutMapping("/{id}/refund")
-	public ApiResponse<PaymentResponse> refund(@PathVariable Long id) {
+	public ApiResponse<PaymentResponse> refund(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
+			@PathVariable Long id
+	) {
+		requireRole(loginUser);
 		return ApiResponse.success(paymentService.refund(id));
 	}
 
 	@PutMapping("/{id}/refund-rejection")
 	public ApiResponse<PaymentResponse> rejectRefund(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
 			@PathVariable Long id,
 			@Valid @RequestBody PaymentRefundRejectRequest request
 	) {
+		requireRole(loginUser);
 		return ApiResponse.success(paymentService.rejectRefund(id, request));
+	}
+
+	/** {@link #ALLOWED_ROLES}에 없는 역할이면 403 "권한이 없습니다." */
+	private void requireRole(LoginUser loginUser) {
+		if (!ALLOWED_ROLES.contains(loginUser.role())) {
+			throw new ForbiddenException("권한이 없습니다.");
+		}
 	}
 }
