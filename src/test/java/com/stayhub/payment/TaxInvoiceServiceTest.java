@@ -20,8 +20,11 @@ import java.math.BigDecimal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @SpringBootTest
 @Transactional
+@ExtendWith(OutputCaptureExtension.class)
 class TaxInvoiceServiceTest {
 
 	@Autowired
@@ -111,6 +115,16 @@ class TaxInvoiceServiceTest {
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("결제 내역을 찾을 수 없습니다.");
 		assertThat(taxInvoiceService.getDetail(created.id()).paymentId()).isEqualTo(paymentId);
+	}
+
+	@Test
+	@DisplayName("관리자 알림: 발행 실패로 바꾸면 사유와 함께 관리자 알림 로그를 남긴다")
+	void failedIssueLogsAlert(CapturedOutput output) {
+		TaxInvoiceResponse created = invoiceOf(paymentId);
+		change(created.id(), TaxInvoiceIssueStatus.FAILED, "국세청 연동 시간 초과");
+
+		assertThat(output.getOut()).contains("[관리자 알림] 영수증/세금 계산서 발행 실패: 문서 ID " + created.id()
+				+ ", 결제 ID " + paymentId + ", 사유: 국세청 연동 시간 초과.");
 	}
 
 	@Test
