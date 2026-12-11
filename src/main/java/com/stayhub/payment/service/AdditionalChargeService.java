@@ -20,6 +20,8 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -37,6 +39,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class AdditionalChargeService {
+
+	private static final Logger log = LoggerFactory.getLogger(AdditionalChargeService.class);
 
 	/** 목록 정렬: charge_id 오름차순(등록 순). */
 	private static final Sort LIST_SORT = Sort.by(
@@ -106,7 +110,10 @@ public class AdditionalChargeService {
 		if (!Objects.equals(additionalCharge.getReservationId(), request.reservationId())) {
 			validateReservationOpen(request.reservationId());
 		}
-		validateMerge(request.reservationId(), request.isMerged(), request.paymentId());
+		// 합산 정보(예약·합산 여부·결제)를 바꿀 때만 확인합니다. 이미 합산된 요금은 그 결제가 환불 요청·환불된 뒤에도 정산 처리할 수 있어야 합니다
+		if (isMergeChanged(additionalCharge, request)) {
+			validateMerge(request.reservationId(), request.isMerged(), request.paymentId());
+		}
 
 		additionalCharge.update(
 				request.reservationId(),
@@ -140,6 +147,8 @@ public class AdditionalChargeService {
 	 */
 	public void checkAllSettled(Long reservationId) {
 		if (hasUnsettledCharges(reservationId)) {
+			// PAY-002 예외 처리 "미납 시 체크아웃 보류 처리 및 알림 발송". 1차는 서버 로그로 알립니다.
+			log.warn("[관리자 알림] 미정산 추가 요금으로 체크아웃 보류: 예약 ID {}. 추가 요금 등록 화면에서 정산해 주세요.", reservationId);
 			throw new BusinessException("정산되지 않은 추가 요금이 있어 체크아웃할 수 없습니다. 추가 요금을 먼저 정산해 주세요.");
 		}
 	}
@@ -185,6 +194,13 @@ public class AdditionalChargeService {
 		if (payment.getPaymentStatus() != PaymentStatus.COMPLETED) {
 			throw new BusinessException("결제 완료 상태의 결제에만 합산할 수 있습니다.");
 		}
+	}
+
+	/** 수정 요청이 예약·합산 여부·합산할 결제 중 하나라도 바꾸는지. */
+	private static boolean isMergeChanged(AdditionalCharge additionalCharge, AdditionalChargeUpdateRequest request) {
+		return !Objects.equals(additionalCharge.getReservationId(), request.reservationId())
+				|| additionalCharge.isMerged() != Boolean.TRUE.equals(request.isMerged())
+				|| !Objects.equals(additionalCharge.getPaymentId(), request.paymentId());
 	}
 
 	/** 항목 하나를 찾습니다. 없으면 예외. */

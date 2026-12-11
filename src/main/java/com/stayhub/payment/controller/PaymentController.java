@@ -7,6 +7,7 @@ import com.stayhub.common.ForbiddenException;
 import com.stayhub.common.PageResponse;
 import com.stayhub.payment.dto.CancelRefundResponse;
 import com.stayhub.payment.dto.PaymentCreateRequest;
+import com.stayhub.payment.dto.PaymentDuplicateRefundRequest;
 import com.stayhub.payment.dto.PaymentRefundRejectRequest;
 import com.stayhub.payment.dto.PaymentResponse;
 import com.stayhub.payment.dto.PaymentTotalResponse;
@@ -40,10 +41,12 @@ import org.springframework.web.bind.annotation.SessionAttribute;
  * PUT    /api/payments/{id}/refund-request    환불 요청 (본문 없음, 요청일 = 오늘)
  * PUT    /api/payments/{id}/refund            환불 처리 (본문 없음, 규정 자동 적용)
  * PUT    /api/payments/{id}/refund-rejection  환불 거절 (본문: reason)
+ * PUT    /api/payments/{id}/duplicate-refund  중복 결제 환불 (본문: errorNote, 호스트만, 규정과 상관없이 전액)
  * </pre>
  * 삭제 기능이 없는 테이블이라 DELETE API 는 없습니다.
  *
  * <p><b>역할 확인</b> — 이 API를 부르는 화면은 결제/환불 내역(SCR-PAY-01)·추가 요금 등록(SCR-PAY-02: 프런트)·영수증/세금계산서(SCR-PAY-04)·예약 상세(SCR-RSV-02)입니다. 화면목록정의서의 접근 권한을 합쳐 호스트·프런트만 허용하고, 아니면 403입니다.
+ * 중복 결제 환불은 총괄 결정(2026-12-10)대로 호스트만 허용합니다.
  */
 @RestController
 @RequestMapping("/api/payments")
@@ -141,6 +144,23 @@ public class PaymentController {
 	) {
 		requireRole(loginUser);
 		return ApiResponse.success(paymentService.rejectRefund(id, request));
+	}
+
+	@PutMapping("/{id}/duplicate-refund")
+	public ApiResponse<PaymentResponse> refundDuplicate(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
+			@PathVariable Long id,
+			@Valid @RequestBody PaymentDuplicateRefundRequest request
+	) {
+		requireHost(loginUser);
+		return ApiResponse.success(paymentService.refundDuplicate(id, request));
+	}
+
+	/** 호스트가 아니면 403 "권한이 없습니다." */
+	private void requireHost(LoginUser loginUser) {
+		if (loginUser.role() != UserRole.HOST) {
+			throw new ForbiddenException("권한이 없습니다.");
+		}
 	}
 
 	/** {@link #ALLOWED_ROLES}에 없는 역할이면 403 "권한이 없습니다." */
