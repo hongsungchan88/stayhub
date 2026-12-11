@@ -6,6 +6,7 @@ import com.stayhub.common.BusinessException;
 import com.stayhub.common.PageResponse;
 import com.stayhub.payment.dto.CancelRefundResponse;
 import com.stayhub.payment.dto.PaymentCreateRequest;
+import com.stayhub.payment.dto.PaymentDuplicateRefundRequest;
 import com.stayhub.payment.dto.PaymentRefundRejectRequest;
 import com.stayhub.payment.dto.PaymentResponse;
 import com.stayhub.payment.dto.PaymentTotalResponse;
@@ -261,6 +262,18 @@ public class PaymentService {
 	public PaymentResponse rejectRefund(Long id, PaymentRefundRejectRequest request) {
 		Payment payment = findOrThrow(id);
 		payment.rejectRefund(request.reason());
+		paymentRepository.flush();
+		return PaymentResponse.from(payment);
+	}
+
+	/**
+	 * 중복 결제 환불(PAY-001 예외, 총괄 결정 2026-12-10). 체크인 날짜와 상관없이 결제 금액 전액을 돌려주고, 내용을 error_note에 남깁니다.
+	 * 결제 완료면 환불 요청(요청일 = 오늘)을 거쳐 환불 완료로 바뀝니다. 상태는 {@code Payment.changeStatus}로만 바뀝니다.
+	 */
+	@Transactional
+	public PaymentResponse refundDuplicate(Long id, PaymentDuplicateRefundRequest request) {
+		Payment payment = findOrThrow(id);
+		payment.refundDuplicate(LocalDate.now(), request.errorNote());
 		paymentRepository.flush();
 		return PaymentResponse.from(payment);
 	}
