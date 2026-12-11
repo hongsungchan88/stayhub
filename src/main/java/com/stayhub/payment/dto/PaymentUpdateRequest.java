@@ -1,6 +1,8 @@
 package com.stayhub.payment.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -27,6 +29,9 @@ public record PaymentUpdateRequest(
 		String paymentMethod,
 
 		@NotNull(message = "결제 금액을 입력해 주세요.")
+		// 금액 칼럼이 DECIMAL(10,2)라 1억 원 미만, 소수 둘째 자리까지만 저장됩니다. 넘으면 DB 오류(500) 대신 400으로 안내합니다.
+		@DecimalMin(value = "0.00", message = "결제 금액은 0 이상으로 입력해 주세요.")
+		@Digits(integer = 8, fraction = 2, message = "결제 금액은 1억 원 미만, 소수 둘째 자리까지 입력해 주세요.")
 		BigDecimal paymentAmount,
 
 		// 선택 입력.
