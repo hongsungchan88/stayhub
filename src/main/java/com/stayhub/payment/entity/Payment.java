@@ -31,6 +31,7 @@ import org.hibernate.annotations.ColumnDefault;
  *   <li>고칠 때 — {@link #update} (상태·환불 값은 바꾸지 않음)</li>
  *   <li>상태 바꿀 때 — {@link #changeStatus} (허용 규칙은 {@link PaymentStatus#canChangeTo})</li>
  *   <li>환불 요청·완료·거절 — {@link #requestRefund}·{@link #refund}·{@link #rejectRefund} (안에서 {@link #changeStatus} 를 부름)</li>
+ *   <li>중복 결제 환불 — {@link #refundDuplicate} (위 메서드를 차례로 불러 {@link #changeStatus}를 거침)</li>
  * </ul>
  * 삭제 기능은 없습니다.
  *
@@ -196,6 +197,22 @@ public class Payment extends BaseEntity {
 		changeStatus(PaymentStatus.COMPLETED);
 		this.refundRuleApplied = PaymentRefundRule.NONE;
 		this.errorNote = reason;
+	}
+
+	/**
+	 * 중복 결제 환불 (PAY-001 예외 "중복 결제", 총괄 결정 2026-12-10). 환불 규정과 상관없이 전액 환불합니다.
+	 *
+	 * <p>결제 완료(COMPLETED)면 환불 요청(요청일 = {@code requestDate})을 먼저 거치고, 환불 요청(REFUND_REQUESTED)이면 바로 환불합니다.
+	 * 두 경우 모두 {@link #changeStatus}로 바뀌므로 상태 규칙({@link PaymentStatus#canChangeTo})은 그대로입니다.
+	 * 결과는 REFUNDED, 규정 FULL, 환불액 = 결제 금액이고, 중복 결제 내용은 error_note에 남깁니다.
+	 * 그 밖의 상태면 {@link #changeStatus}가 BusinessException으로 반려합니다.
+	 */
+	public void refundDuplicate(LocalDate requestDate, String note) {
+		if (paymentStatus == PaymentStatus.COMPLETED) {
+			requestRefund(requestDate);
+		}
+		refund(PaymentRefundRule.FULL, paymentAmount);
+		this.errorNote = note;
 	}
 
 	/** 정의서의 "기본 0" — 비어 있으면 0 을 넣습니다. */

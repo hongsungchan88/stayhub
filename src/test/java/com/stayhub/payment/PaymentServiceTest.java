@@ -22,8 +22,11 @@ import java.math.BigDecimal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -35,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @SpringBootTest
 @Transactional
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentServiceTest {
 
 	@Autowired
@@ -180,6 +184,18 @@ class PaymentServiceTest {
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("예약을 찾을 수 없습니다.");
 		assertThat(paymentService.getDetail(created.id()).reservationId()).isEqualTo(reservationId);
+	}
+
+	@Test
+	@DisplayName("관리자 알림: 미등록 채널 결제는 기본 수수료율을 쓰고 관리자 확인 로그를 남긴다")
+	void unregisteredChannelLogsAlert(CapturedOutput output) {
+		Long registeredId = ChannelFixture.save(channelRepository, "10.00", true).getId();
+		paymentService.create(paymentRequest(registeredId, "100000.00"));
+		assertThat(output.getOut()).doesNotContain("[관리자 알림] 미등록 채널");
+
+		Long unregisteredId = ChannelFixture.save(channelRepository, "15.00", false).getId();
+		paymentService.create(paymentRequest(unregisteredId, "100000.00"));
+		assertThat(output.getOut()).contains("[관리자 알림] 미등록 채널 결제에 기본 수수료율 적용: 채널 ID " + unregisteredId + ",");
 	}
 
 	@Test
