@@ -30,7 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class DashboardPageTest {
 
 	private static final String GUIDE = "왼쪽 메뉴에서 업무를 선택하세요.";
-	private static final String CHART_JS = "chart.js@2.9.4";
+	private static final String CHART_JS = "/vendor/chart.js/2.9.4/";
 
 	@Autowired
 	private MockMvc mockMvc;
