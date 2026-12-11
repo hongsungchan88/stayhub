@@ -47,6 +47,7 @@
 ## 가이드
 
 - 팀 Git 매뉴얼 — [첫 PR 연습 순서](docs/practice/README.md) · [Git 문제 해결](docs/troubleshooting.md#git)
+- API 명세서 — [docs/api-spec.md](docs/api-spec.md)
 - 4인 팀 작업 분담표 — <링크>
 - 주간 회의록 양식 — <링크>
 
