@@ -23,13 +23,13 @@
     <title th:text="|${title} - stayhub|">stayhub</title>
 
     <!-- 버전 고정. admin-lte@3.2.0 이 쓰는 jQuery·Bootstrap·Font Awesome 버전과 맞춘 것입니다. -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@5.15.4/css/all.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/admin-lte@3.2.0/dist/css/adminlte.min.css">
+    <link rel="stylesheet" href="/vendor/fontawesome-free/5.15.4/css/all.min.css">
+    <link rel="stylesheet" href="/vendor/admin-lte/3.2.0/dist/css/adminlte.min.css">
     <link rel="stylesheet" th:href="@{/css/stayhub.css}">
     <!-- 화면 본문의 <script> 가 바로 쓸 수 있도록 head 에서 먼저 불러옵니다. -->
-    <script src="https://cdn.jsdelivr.net/npm/jquery@3.6.0/dist/jquery.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@4.6.1/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/admin-lte@3.2.0/dist/js/adminlte.min.js"></script>
+    <script src="/vendor/jquery/3.6.0/dist/jquery.min.js"></script>
+    <script src="/vendor/bootstrap/4.6.1/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/vendor/admin-lte/3.2.0/dist/js/adminlte.min.js"></script>
     <script th:src="@{/js/stayhub.js}"></script>
 </head>
 <body class="hold-transition sidebar-mini layout-fixed">
