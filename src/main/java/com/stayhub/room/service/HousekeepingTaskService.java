@@ -6,6 +6,7 @@ import com.stayhub.account.repository.UserRepository;
 import com.stayhub.common.BusinessException;
 import com.stayhub.common.EntityStatus;
 import com.stayhub.common.PageResponse;
+import com.stayhub.room.dto.HousekeepingStaffResponse;
 import com.stayhub.room.dto.HousekeepingTaskCreateRequest;
 import com.stayhub.room.dto.HousekeepingTaskResponse;
 import com.stayhub.room.dto.HousekeepingTaskStatusChangeRequest;
@@ -18,6 +19,7 @@ import com.stayhub.room.entity.RoomStatus;
 import com.stayhub.room.repository.HousekeepingTaskRepository;
 import com.stayhub.room.repository.RoomRepository;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -77,6 +79,19 @@ public class HousekeepingTaskService {
 	public PageResponse<HousekeepingTaskResponse> getList(int page) {
 		Pageable pageable = PageRequest.of(page, PageResponse.DEFAULT_PAGE_SIZE, LIST_SORT);
 		return PageResponse.from(housekeepingTaskRepository.findAll(pageable).map(HousekeepingTaskResponse::from));
+	}
+
+	/**
+	 * 청소 담당 목록(ROM-003, 총괄 결정 2026-12-10). 담당 스태프로 배정할 수 있는 계정만, 이름순으로 돌려줍니다.
+	 * 배정 확인({@link #checkAssignableStaff})과 같은 기준: 삭제되지 않은(ACTIVE) 청소 담당(CLEANING) 계정입니다.
+	 * 계정 쪽 조회 메서드를 그대로 쓰고 역할은 여기서 거릅니다(직원 수가 적어 페이지를 나누지 않음).
+	 */
+	public List<HousekeepingStaffResponse> getAssignableStaff() {
+		return userRepository.findByStatus(EntityStatus.ACTIVE, Pageable.unpaged()).stream()
+				.filter(user -> user.getRole() == UserRole.CLEANING)
+				.sorted(Comparator.comparing(User::getName).thenComparing(User::getId))
+				.map(HousekeepingStaffResponse::from)
+				.toList();
 	}
 
 	/** 상세. 없는 항목이면 BusinessException. */

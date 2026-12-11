@@ -5,6 +5,7 @@ import com.stayhub.account.entity.UserRole;
 import com.stayhub.common.ApiResponse;
 import com.stayhub.common.ForbiddenException;
 import com.stayhub.common.PageResponse;
+import com.stayhub.room.dto.HousekeepingStaffResponse;
 import com.stayhub.room.dto.HousekeepingTaskCreateRequest;
 import com.stayhub.room.dto.HousekeepingTaskResponse;
 import com.stayhub.room.dto.HousekeepingTaskStatusChangeRequest;
@@ -12,6 +13,7 @@ import com.stayhub.room.dto.HousekeepingTaskUpdateRequest;
 import com.stayhub.room.service.HousekeepingTaskService;
 import jakarta.validation.Valid;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -30,6 +32,7 @@ import org.springframework.web.bind.annotation.SessionAttribute;
  *
  * <pre>
  * GET    /api/housekeeping-tasks?page=0   목록 (page 는 생략 가능)
+ * GET    /api/housekeeping-tasks/staff    청소 담당 목록 (담당 스태프 선택용, 이름순)
  * GET    /api/housekeeping-tasks/{id}     상세
  * POST   /api/housekeeping-tasks          등록
  * PUT    /api/housekeeping-tasks/{id}     수정
@@ -61,6 +64,15 @@ public class HousekeepingTaskController {
 	) {
 		requireRole(loginUser);
 		return ApiResponse.success(housekeepingTaskService.getList(page));
+	}
+
+	/** 고정 경로라 {@code /{id}}보다 먼저 매칭됩니다. */
+	@GetMapping("/staff")
+	public ApiResponse<List<HousekeepingStaffResponse>> getAssignableStaff(
+			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser
+	) {
+		requireRole(loginUser);
+		return ApiResponse.success(housekeepingTaskService.getAssignableStaff());
 	}
 
 	@GetMapping("/{id}")

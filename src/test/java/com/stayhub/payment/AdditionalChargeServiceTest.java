@@ -27,8 +27,11 @@ import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @SpringBootTest
 @Transactional
+@ExtendWith(OutputCaptureExtension.class)
 class AdditionalChargeServiceTest {
 
 	@Autowired
@@ -250,6 +254,31 @@ class AdditionalChargeServiceTest {
 	}
 
 	@Test
+	@DisplayName("합산한 결제가 환불 요청·환불된 뒤에도 그 추가 요금은 정산 처리할 수 있지만, 새로 합산할 수는 없다")
+	void mergedChargeCanBeSettledAfterPaymentRefund() {
+		Long paymentId = createPayment(reservationId);
+		AdditionalChargeResponse merged = additionalChargeService.create(mergeRequest(reservationId, true, paymentId));
+		AdditionalChargeResponse separate = additionalChargeService.create(mergeRequest(reservationId, false, null));
+		paymentService.requestRefund(paymentId);
+
+		AdditionalChargeResponse settled = additionalChargeService.update(merged.id(), new AdditionalChargeUpdateRequest(
+				reservationId, AdditionalChargeType.MINIBAR, "생수 2병", new BigDecimal("4000.00"), true, paymentId, true));
+		assertThat(settled.isSettled()).isTrue();
+		assertThat(settled.paymentId()).isEqualTo(paymentId);
+
+		assertThatThrownBy(() -> additionalChargeService.update(separate.id(), new AdditionalChargeUpdateRequest(
+				reservationId, AdditionalChargeType.MINIBAR, "생수 2병", new BigDecimal("4000.00"), true, paymentId, null)))
+				.isInstanceOf(BusinessException.class)
+				.hasMessage("결제 완료 상태의 결제에만 합산할 수 있습니다.");
+
+		paymentService.refund(paymentId);
+		AdditionalChargeResponse edited = additionalChargeService.update(merged.id(), new AdditionalChargeUpdateRequest(
+				reservationId, AdditionalChargeType.MINIBAR, "생수 3병", new BigDecimal("6000.00"), true, paymentId, true));
+		assertThat(edited.description()).isEqualTo("생수 3병");
+		assertThat(additionalChargeService.hasUnsettledCharges(reservationId)).isTrue(); // 별도 청구 1건은 아직 미정산
+	}
+
+	@Test
 	@DisplayName("없는 예약으로 등록·수정하면 BusinessException이 나고, 추가 요금은 그대로다")
 	void missingReservationThrows() {
 		assertThatThrownBy(() -> additionalChargeService.create(mergeRequest(99999L, false, null)))
@@ -263,6 +292,19 @@ class AdditionalChargeServiceTest {
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("예약을 찾을 수 없습니다.");
 		assertThat(additionalChargeService.getDetail(created.id()).reservationId()).isEqualTo(reservationId);
+	}
+
+	@Test
+	@DisplayName("관리자 알림: 미정산 추가 요금으로 체크아웃이 막히면 관리자 알림 로그를 남긴다")
+	void unsettledCheckoutLogsAlert(CapturedOutput output) {
+		additionalChargeService.checkAllSettled(reservationId);
+		assertThat(output.getOut()).doesNotContain("[관리자 알림] 미정산 추가 요금");
+
+		additionalChargeService.create(createRequest(AdditionalChargeType.MINIBAR));
+		assertThatThrownBy(() -> additionalChargeService.checkAllSettled(reservationId))
+				.isInstanceOf(BusinessException.class);
+		assertThat(output.getOut()).contains(
+				"[관리자 알림] 미정산 추가 요금으로 체크아웃 보류: 예약 ID " + reservationId + ".");
 	}
 
 	/** 테스트용 예약을 저장합니다. status가 있으면 그 상태로 바꿉니다. */

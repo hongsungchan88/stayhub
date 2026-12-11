@@ -13,6 +13,8 @@ import com.stayhub.payment.entity.TaxInvoiceIssueStatus;
 import com.stayhub.payment.entity.TaxInvoiceIssueType;
 import com.stayhub.payment.repository.PaymentRepository;
 import com.stayhub.payment.repository.TaxInvoiceRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -33,6 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class TaxInvoiceService {
+
+	private static final Logger log = LoggerFactory.getLogger(TaxInvoiceService.class);
 
 	/** 목록 정렬: invoice_id 오름차순(등록 순). */
 	private static final Sort LIST_SORT = Sort.by(
@@ -128,6 +132,9 @@ public class TaxInvoiceService {
 				throw new BusinessException("발행 실패 사유를 입력해 주세요.");
 			}
 			taxInvoice.markFailed(request.errorNote());
+			// PAY-004 예외 처리 "발행 시스템 연동 오류 시 재시도 및 관리자 알림". 1차는 서버 로그로 알립니다.
+			log.warn("[관리자 알림] 영수증/세금 계산서 발행 실패: 문서 ID {}, 결제 ID {}, 사유: {}. 영수증/세금계산서 화면에서 재시도해 주세요.",
+					taxInvoice.getId(), taxInvoice.getPaymentId(), request.errorNote());
 		} else if (current == TaxInvoiceIssueStatus.FAILED && next == TaxInvoiceIssueStatus.REQUESTED) {
 			taxInvoice.retry();
 		} else {
