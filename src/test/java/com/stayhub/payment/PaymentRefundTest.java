@@ -12,6 +12,7 @@ import com.stayhub.payment.dto.PaymentResponse;
 import com.stayhub.payment.entity.PaymentRefundRule;
 import com.stayhub.payment.entity.PaymentStatus;
 import com.stayhub.payment.service.PaymentService;
+import com.stayhub.reservation.entity.Reservation;
 import com.stayhub.reservation.repository.ReservationRepository;
 import com.stayhub.reservation.service.ReservationService;
 import com.stayhub.room.entity.Room;
@@ -21,8 +22,11 @@ import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -33,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @SpringBootTest
 @Transactional
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentRefundTest {
 
 	private static final LocalDate TODAY = LocalDate.now();
@@ -161,6 +166,24 @@ class PaymentRefundTest {
 		assertThatThrownBy(() -> paymentService.refund(paymentId))
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("결제의 예약을 찾을 수 없습니다.");
+	}
+
+	@Test
+	@DisplayName("관리자 알림: 체크인 날짜가 지난 뒤의 환불 요청은 받되 규정 외 환불 요청 로그를 남긴다")
+	void refundRequestAfterCheckInLogsAlert(CapturedOutput output) {
+		Long beforeCheckIn = paidFor(TODAY);
+		paymentService.requestRefund(beforeCheckIn);
+		assertThat(output.getOut()).doesNotContain("[관리자 알림] 규정 외 환불 요청");
+
+		Long reservationId = reservationRepository.saveAndFlush(Reservation.create("RFND-PAST", null, "환불테스트",
+				"010-0000-0000", roomId, null, TODAY.minusDays(2), TODAY.minusDays(1), 1)).getId();
+		Long afterCheckIn = paymentService.create(new PaymentCreateRequest(
+				reservationId, channelId, "사전 결제", new BigDecimal("100000.00"), null)).id();
+		PaymentResponse requested = paymentService.requestRefund(afterCheckIn);
+
+		assertThat(requested.paymentStatus()).isEqualTo(PaymentStatus.REFUND_REQUESTED);
+		assertThat(output.getOut()).contains("[관리자 알림] 규정 외 환불 요청: 결제 ID " + afterCheckIn
+				+ ", 예약 ID " + reservationId + ", 체크인 날짜 " + TODAY.minusDays(2) + ", 요청일 " + TODAY + ".");
 	}
 
 	/** 체크인 날짜가 checkIn인 예약을 만들고, 그 예약에 100,000원 결제를 등록해 결제 ID를 돌려줍니다. */

@@ -23,6 +23,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -40,6 +42,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class PaymentService {
+
+	private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
 	/** 목록 정렬: payment_id 오름차순(등록 순). */
 	private static final Sort LIST_SORT = Sort.by(
@@ -158,7 +162,9 @@ public class PaymentService {
 	@Transactional
 	public PaymentResponse requestRefund(Long id) {
 		Payment payment = findOrThrow(id);
-		payment.requestRefund(LocalDate.now());
+		LocalDate today = LocalDate.now();
+		payment.requestRefund(today);
+		warnIfAfterCheckIn(payment, today);
 		paymentRepository.flush(); // 수정일시(updatedAt)를 응답에 담으려고 먼저 반영(update와 같은 이유)
 		return PaymentResponse.from(payment);
 	}
@@ -290,7 +296,26 @@ public class PaymentService {
 		Channel channel = channelRepository.findById(channelId)
 				.orElseThrow(() -> new BusinessException("예약 채널을 찾을 수 없습니다."));
 		BigDecimal rate = channel.isRegistered() ? channel.getCommissionRate() : channel.getDefaultCommissionRate();
+		if (!channel.isRegistered()) {
+			// PAY-003 예외 처리 "미등록 채널 발생 시 기본 수수료율 적용 후 관리자 확인 요청"
+			log.warn("[관리자 알림] 미등록 채널 결제에 기본 수수료율 적용: 채널 ID {}, 채널 이름 {}, 기본 수수료율 {}%. 채널 수수료 설정 화면에서 확인해 주세요.",
+					channel.getId(), channel.getChannelName(), rate);
+		}
 		return paymentAmount.multiply(rate).divide(PERCENT, AMOUNT_SCALE, RoundingMode.HALF_UP);
+	}
+
+	/**
+	 * PAY-001 예외 처리 "규정 외 환불 요청 시 관리자 확인 요청". 환불 규정은 체크인 날짜까지라,
+	 * 체크인 날짜가 지난 뒤의 요청은 막지 않고 받되 관리자 알림 로그를 남깁니다(처리할지 거절할지는 담당자가 정함).
+	 * 예약을 찾지 못하면 로그를 남기지 않습니다(환불 처리 때 {@link #refund}가 반려).
+	 */
+	private void warnIfAfterCheckIn(Payment payment, LocalDate requestDate) {
+		reservationRepository.findById(payment.getReservationId())
+				.map(Reservation::getCheckInDate)
+				.filter(requestDate::isAfter)
+				.ifPresent(checkInDate -> log.warn(
+						"[관리자 알림] 규정 외 환불 요청: 결제 ID {}, 예약 ID {}, 체크인 날짜 {}, 요청일 {}. 결제/환불 내역 화면에서 처리 또는 거절해 주세요.",
+						payment.getId(), payment.getReservationId(), checkInDate, requestDate));
 	}
 
 	/** 결제의 예약이 있는지 확인합니다(정책정의서 "테이블 참조(FK) 표현": 참조 대상은 서비스에서 확인). */
