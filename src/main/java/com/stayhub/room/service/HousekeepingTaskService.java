@@ -117,10 +117,16 @@ public class HousekeepingTaskService {
 		return HousekeepingTaskResponse.from(saved);
 	}
 
-	/** 수정. 없는 항목이거나 없는 객실이거나 배정할 수 없는 스태프면 BusinessException. */
+	/**
+	 * 수정. 없는 항목이거나 없는 객실이거나 배정할 수 없는 스태프면 BusinessException.
+	 * 배정됨(SCHEDULED) 상태의 작업만 고칠 수 있습니다. 진행 중·완료 작업은 반려합니다(총괄 결정 2026-12-11).
+	 */
 	@Transactional
 	public HousekeepingTaskResponse update(Long id, HousekeepingTaskUpdateRequest request) {
 		HousekeepingTask housekeepingTask = findOrThrow(id);
+		if (housekeepingTask.getStatus() != HousekeepingTaskStatus.SCHEDULED) {
+			throw new BusinessException("배정됨 상태의 작업만 수정할 수 있습니다.");
+		}
 		checkRoomExists(request.roomId());
 		checkAssignableStaff(request.assignedStaffId());
 		Long previousStaffId = housekeepingTask.getAssignedStaffId();

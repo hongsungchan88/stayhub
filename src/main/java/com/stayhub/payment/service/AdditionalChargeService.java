@@ -102,10 +102,17 @@ public class AdditionalChargeService {
 		return toResponse(additionalChargeRepository.save(additionalCharge));
 	}
 
-	/** 수정. 없는 항목이거나 합산 정보가 맞지 않으면 BusinessException. */
+	/**
+	 * 수정. 없는 항목이거나 합산 정보가 맞지 않으면 BusinessException.
+	 * 정산된(is_settled = TRUE) 추가 요금은 정산 취소만 받습니다. 정산 여부만 FALSE로 바꾸고 나머지 값은 그대로인 요청이고,
+	 * 그 밖의 수정은 반려합니다. 고치려면 정산을 취소한 뒤 다시 수정합니다(총괄 결정 2026-12-11).
+	 */
 	@Transactional
 	public AdditionalChargeResponse update(Long id, AdditionalChargeUpdateRequest request) {
 		AdditionalCharge additionalCharge = findOrThrow(id);
+		if (additionalCharge.isSettled() && !isSettlementCancel(additionalCharge, request)) {
+			throw new BusinessException("정산된 추가 요금은 수정할 수 없습니다. 정산을 취소한 뒤 수정해 주세요.");
+		}
 		// 예약을 바꿀 때만 확인합니다. 이미 걸린 요금은 예약이 취소된 뒤에도 정산 처리할 수 있어야 합니다
 		if (!Objects.equals(additionalCharge.getReservationId(), request.reservationId())) {
 			validateReservationOpen(request.reservationId());
@@ -194,6 +201,17 @@ public class AdditionalChargeService {
 		if (payment.getPaymentStatus() != PaymentStatus.COMPLETED) {
 			throw new BusinessException("결제 완료 상태의 결제에만 합산할 수 있습니다.");
 		}
+	}
+
+	/** 수정 요청이 정산 취소인지. 정산 여부만 FALSE로 바꾸고 나머지 값은 지금과 같아야 합니다. */
+	private static boolean isSettlementCancel(AdditionalCharge additionalCharge, AdditionalChargeUpdateRequest request) {
+		return !Boolean.TRUE.equals(request.isSettled())
+				&& Objects.equals(additionalCharge.getReservationId(), request.reservationId())
+				&& additionalCharge.getChargeType() == request.chargeType()
+				&& Objects.equals(additionalCharge.getDescription(), request.description())
+				&& request.amount() != null && additionalCharge.getAmount().compareTo(request.amount()) == 0
+				&& additionalCharge.isMerged() == Boolean.TRUE.equals(request.isMerged())
+				&& Objects.equals(additionalCharge.getPaymentId(), request.paymentId());
 	}
 
 	/** 수정 요청이 예약·합산 여부·합산할 결제 중 하나라도 바꾸는지. */

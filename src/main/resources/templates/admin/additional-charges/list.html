@@ -8,6 +8,8 @@
     예약 칸에는 예약 번호와 손님 이름을 보여 줍니다(추가 요금 목록 응답에 함께 옴).
     [추가 요금 등록] → 팝업 → POST /api/additional-charges
     [수정]           → 같은 팝업에 지금 값을 채워 → PUT /api/additional-charges/{id}
+    [정산 취소]      → 정산된 줄에는 [수정] 대신 보입니다. 지금 값에서 정산만 풀어 → PUT /api/additional-charges/{id}
+                       정산된 추가 요금은 서버가 정산 취소 말고는 수정을 막습니다. 정산을 취소한 뒤 [수정]으로 고칩니다.
     팝업의 예약은 목록에서 고릅니다. 처음에는 최근 예약 20건이 나오고, 손님 이름·예약 번호·연락처로 검색할 수 있습니다
     (GET /api/reservations?searchType=&keyword=, 팀원 B의 #42). 취소·노쇼 예약은 목록에서 뺍니다(서버도 등록을 막음).
     "기존 결제에 합산"을 체크하면 합산할 결제를 고르는 칸이 나옵니다. 고른 예약의 결제 완료(COMPLETED) 결제만
@@ -178,7 +180,9 @@
               <td>${formatMoney(c.amount)}</td>
               <td>${c.isMerged ? `결제 #${c.paymentId}에 합산` : '별도 청구'}</td>
               <td>${c.isSettled ? '<span class="badge badge-success">완료</span>' : '<span class="badge badge-warning">미정산</span>'}</td>
-              <td><button type="button" class="btn btn-outline-secondary btn-xs" onclick="openChargeModal(${c.id})">수정</button></td>
+              <td>${c.isSettled
+                ? `<button type="button" class="btn btn-outline-secondary btn-xs" onclick="cancelSettlement(${c.id})">정산 취소</button>`
+                : `<button type="button" class="btn btn-outline-secondary btn-xs" onclick="openChargeModal(${c.id})">수정</button>`}</td>
             </tr>`);
           renderPagination(document.getElementById('pagination'), result, load);
         } catch (error) {
@@ -259,6 +263,21 @@
         if (c) fillForm(chargeForm, c);
         toggleMerged();
         $('#chargeModal').modal('show');
+      }
+
+      // 정산 취소: 지금 값은 그대로 두고 정산만 풉니다. 서버는 정산된 추가 요금에 이 요청만 받습니다
+      async function cancelSettlement(id) {
+        const c = chargesById[id];
+        try {
+          await api('PUT', `${API_URL}/${id}`, {
+            reservationId: c.reservationId, chargeType: c.chargeType, description: c.description, amount: c.amount,
+            isMerged: c.isMerged, paymentId: c.paymentId, isSettled: false,
+          });
+          toast('정산을 취소했습니다.');
+          load(currentPage);
+        } catch (error) {
+          showError(error);
+        }
       }
 
       chargeForm.addEventListener('submit', async e => {

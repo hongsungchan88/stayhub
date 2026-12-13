@@ -218,7 +218,7 @@
 | GET | `/api/housekeeping-tasks/staff` | 청소 담당 목록 (담당 스태프 선택용, 이름순) | HOST, CLEANING, FRONT | 없음 | List&lt;`HousekeepingStaffResponse`&gt; | |
 | GET | `/api/housekeeping-tasks/{id}` | 상세 | HOST, CLEANING, FRONT | | `HousekeepingTaskResponse` | `청소/점검 작업을 찾을 수 없습니다.` |
 | POST | `/api/housekeeping-tasks` | 등록 | HOST, CLEANING, FRONT | 본문 `HousekeepingTaskCreateRequest`<br>`roomId` Long `@NotNull`<br>`taskType` HousekeepingTaskType (선택, 비우면 CLEANING)<br>`checkoutTime` LocalDateTime `@NotNull`<br>`assignedStaffId` Long (선택)<br>`isReassigned` Boolean (선택, 비우면 false)<br>`scheduledAt` LocalDateTime `@NotNull` | `HousekeepingTaskResponse` | `객실을 찾을 수 없습니다.`<br>`담당 스태프를 찾을 수 없습니다.`<br>`청소 담당 계정에만 작업을 배정할 수 있습니다.` |
-| PUT | `/api/housekeeping-tasks/{id}` | 수정 | HOST, CLEANING, FRONT | 본문 `HousekeepingTaskUpdateRequest` — 필드·검증은 등록과 같음 | `HousekeepingTaskResponse` | 등록과 같음 + `청소/점검 작업을 찾을 수 없습니다.` |
+| PUT | `/api/housekeeping-tasks/{id}` | 수정 (배정됨 작업만) | HOST, CLEANING, FRONT | 본문 `HousekeepingTaskUpdateRequest` — 필드·검증은 등록과 같음 | `HousekeepingTaskResponse` | 등록과 같음 + `청소/점검 작업을 찾을 수 없습니다.`<br>`배정됨 상태의 작업만 수정할 수 있습니다.` |
 | PUT | `/api/housekeeping-tasks/{id}/status` | 작업 상태 변경. 객실 상태도 함께 바뀜(진행 중 → 객실 CLEANING, 완료 → 객실 VACANT) | HOST, CLEANING, FRONT | 본문 `HousekeepingTaskStatusChangeRequest`<br>`newStatus` HousekeepingTaskStatus `@NotNull` | `HousekeepingTaskResponse` | `작업 상태는 배정됨 → 진행 중 → 완료 순서로만 바꿀 수 있습니다.`<br>`객실이 청소 필요 상태가 아니라 청소를 시작할 수 없습니다.`<br>`객실이 청소 중 상태가 아니라 청소를 완료할 수 없습니다.` |
 
 ### 객실 상태 변경 이력 (RoomStatusLogController) — `/api/room-status-logs`
@@ -299,7 +299,7 @@
 | GET | `/api/payments/{id}` | 상세 | HOST, FRONT | | `PaymentResponse` | `결제 내역을 찾을 수 없습니다.` |
 | GET | `/api/payments/{id}/total` | 결제 합계 (결제 금액 + 합산된 추가 요금) | HOST, FRONT | | `PaymentTotalResponse` | `결제 내역을 찾을 수 없습니다.` |
 | POST | `/api/payments` | 등록 | HOST, FRONT | 본문 `PaymentCreateRequest`<br>`reservationId` Long `@NotNull`<br>`channelId` Long `@NotNull`<br>`paymentMethod` String `@NotBlank` `@Pattern(regexp = "사전 결제\|현장 결제")`<br>`paymentAmount` BigDecimal `@NotNull` `@DecimalMin(value = "0.00")` `@Digits(integer = 8, fraction = 2)`<br>`errorNote` String `@Size(max = 255)` (선택) | `PaymentResponse` | `예약을 찾을 수 없습니다.`<br>`예약 채널을 찾을 수 없습니다.` |
-| PUT | `/api/payments/{id}` | 수정 | HOST, FRONT | 본문 `PaymentUpdateRequest` — 필드·검증은 등록과 같음 | `PaymentResponse` | 등록과 같음 + `결제 내역을 찾을 수 없습니다.` |
+| PUT | `/api/payments/{id}` | 수정 (결제 완료 결제만) | HOST, FRONT | 본문 `PaymentUpdateRequest` — 필드·검증은 등록과 같음 | `PaymentResponse` | 등록과 같음 + `결제 내역을 찾을 수 없습니다.`<br>`결제 완료 상태의 결제만 수정할 수 있습니다.` |
 | PUT | `/api/payments/{id}/refund-request` | 환불 요청 (요청일 = 오늘) | HOST, FRONT | 본문 없음 | `PaymentResponse` | `결제 상태를 {현재}에서 {다음}(으)로 바꿀 수 없습니다.` |
 | PUT | `/api/payments/{id}/refund` | 환불 처리 (규정 자동 적용) | HOST, FRONT | 본문 없음 | `PaymentResponse` | `환불 요청 상태의 결제만 환불할 수 있습니다.`<br>`결제의 예약을 찾을 수 없습니다.` |
 | PUT | `/api/payments/{id}/refund-rejection` | 환불 거절 | HOST, FRONT | 본문 `PaymentRefundRejectRequest`<br>`reason` String `@NotBlank` `@Size(max = 255)` | `PaymentResponse` | `결제 상태를 {현재}에서 {다음}(으)로 바꿀 수 없습니다.` |
@@ -312,7 +312,7 @@
 | GET | `/api/additional-charges` | 목록 | HOST, FRONT | 쿼리 `page` int (기본 0) | `Page<AdditionalChargeResponse>` | |
 | GET | `/api/additional-charges/{id}` | 상세 | HOST, FRONT | | `AdditionalChargeResponse` | `추가 요금을 찾을 수 없습니다.` |
 | POST | `/api/additional-charges` | 등록 | HOST, FRONT | 본문 `AdditionalChargeCreateRequest`<br>`reservationId` Long `@NotNull`<br>`chargeType` AdditionalChargeType `@NotNull`<br>`description` String `@Size(max = 255)` (선택)<br>`amount` BigDecimal `@NotNull` `@DecimalMin(value = "0.00")` `@Digits(integer = 8, fraction = 2)`<br>`isMerged` Boolean (선택, 비우면 false)<br>`paymentId` Long (선택, 기존 결제에 합산할 때만)<br>`isSettled` Boolean (선택, 비우면 false) | `AdditionalChargeResponse` | `예약을 찾을 수 없습니다.`<br>`취소되거나 노쇼 처리된 예약에는 추가 요금을 등록할 수 없습니다.`<br>`합산하지 않는 추가 요금에는 결제를 지정할 수 없습니다.`<br>`합산할 결제를 선택해 주세요.`<br>`합산할 결제 내역을 찾을 수 없습니다.`<br>`같은 예약의 결제에만 합산할 수 있습니다.`<br>`결제 완료 상태의 결제에만 합산할 수 있습니다.` |
-| PUT | `/api/additional-charges/{id}` | 수정 | HOST, FRONT | 본문 `AdditionalChargeUpdateRequest` — 필드·검증은 등록과 같음 | `AdditionalChargeResponse` | 등록과 같음 + `추가 요금을 찾을 수 없습니다.` |
+| PUT | `/api/additional-charges/{id}` | 수정. 정산된 건은 정산 취소(`isSettled`만 false, 나머지 값은 그대로)만 받음 | HOST, FRONT | 본문 `AdditionalChargeUpdateRequest` — 필드·검증은 등록과 같음 | `AdditionalChargeResponse` | 등록과 같음 + `추가 요금을 찾을 수 없습니다.`<br>`정산된 추가 요금은 수정할 수 없습니다. 정산을 취소한 뒤 수정해 주세요.` |
 
 ### 채널 수수료 (ChannelCommissionController) — `/api/channel-commissions`
 
