@@ -51,7 +51,6 @@ public enum AdminMenu {
 	CHANNEL_COMMISSION("결제관리", "SCR-PAY-03", "채널 수수료 설정", "/admin/channel-commissions", HOST),
 	TAX_INVOICE("결제관리", "SCR-PAY-04", "영수증 / 세금계산서", "/admin/tax-invoices", HOST, FRONT),
 
-	CHANNEL_SETTING("채널연동", "SCR-CHN-01", "채널 연동 설정", "/admin/channels", HOST),
 	CHANNEL_SYNC_LOG("채널연동", "SCR-CHN-02", "동기화 로그", "/admin/channel-sync-logs", HOST),
 
 	PROPERTY("콘텐츠관리", "SCR-CMS-01", "소개페이지 편집", "/admin/properties", HOST),

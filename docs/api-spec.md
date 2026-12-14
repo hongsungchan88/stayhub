@@ -206,8 +206,8 @@
 |---|---|---|---|---|---|---|
 | GET | `/api/rooms` | 목록 | HOST, FRONT, CLEANING | 쿼리 `page` int (기본 0) | `Page<RoomResponse>` | |
 | GET | `/api/rooms/{id}` | 상세 | HOST, FRONT, CLEANING | | `RoomResponse` | `객실을 찾을 수 없습니다.` |
-| POST | `/api/rooms` | 등록 | HOST, FRONT, CLEANING | 본문 `RoomCreateRequest`<br>`roomNumber` String `@NotBlank` `@Size(max = 20)`<br>`roomType` String `@NotBlank` `@Size(max = 20)`<br>`basePrice` BigDecimal `@NotNull` `@DecimalMin(value = "0.00")` `@Digits(integer = 8, fraction = 2)`<br>`maxOccupancy` Integer `@Min(value = 1)` (선택, 비우면 1) | `RoomResponse` | `이미 등록된 객실 번호입니다.` |
-| PUT | `/api/rooms/{id}` | 수정 | HOST, FRONT, CLEANING | 본문 `RoomUpdateRequest` — 필드·검증은 등록과 같음 | `RoomResponse` | `객실을 찾을 수 없습니다.`<br>`이미 등록된 객실 번호입니다.` |
+| POST | `/api/rooms` | 등록 | HOST, FRONT | 본문 `RoomCreateRequest`<br>`roomNumber` String `@NotBlank` `@Size(max = 20)`<br>`roomType` String `@NotBlank` `@Size(max = 20)`<br>`basePrice` BigDecimal `@NotNull` `@DecimalMin(value = "0.00")` `@Digits(integer = 8, fraction = 2)`<br>`maxOccupancy` Integer `@Min(value = 1)` (선택, 비우면 1) | `RoomResponse` | `이미 등록된 객실 번호입니다.` |
+| PUT | `/api/rooms/{id}` | 수정 | HOST, FRONT | 본문 `RoomUpdateRequest` — 필드·검증은 등록과 같음 | `RoomResponse` | `객실을 찾을 수 없습니다.`<br>`이미 등록된 객실 번호입니다.` |
 | PUT | `/api/rooms/{id}/status` | 상태 변경. 이력이 room_status_logs 에 남음 | HOST, FRONT, CLEANING | 본문 `RoomStatusChangeRequest`<br>`previousStatus` RoomStatus `@NotNull`<br>`newStatus` RoomStatus `@NotNull`<br>`changeReason` String `@NotBlank` `@Size(max = 30)` | `RoomResponse` | `다른 담당자가 먼저 객실 상태를 바꿨습니다. 새로고침 후 다시 시도해 주세요.` (400)<br>`이미 같은 상태입니다.`<br>`@Version` 충돌 시 409 |
 
 ### 청소/점검 작업 (HousekeepingTaskController) — `/api/housekeeping-tasks`
@@ -503,7 +503,7 @@
 | `/reserve` | SCR-GST-03 | 로그인 없음 | HomeController |
 | `/my-reservation` | — (내 예약 조회) | 로그인 없음 | GuestReservationLookupPageController |
 
-`AdminMenu` 에는 `/admin/channels`(SCR-CHN-01 채널 연동 설정, HOST)도 있지만 전용 컨트롤러가 없어 "준비 중" 화면이 뜹니다.
+채널 연동 설정(SCR-CHN-01)은 v2 라서 메뉴와 화면이 없습니다([5절](#5-1차에-없는-것-v2)).
 
 ---
 

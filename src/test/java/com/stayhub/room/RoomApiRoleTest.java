@@ -11,6 +11,7 @@ import com.stayhub.account.dto.LoginUser;
 import com.stayhub.account.entity.UserRole;
 import com.stayhub.room.dto.HousekeepingTaskCreateRequest;
 import com.stayhub.room.dto.RoomCreateRequest;
+import com.stayhub.room.dto.RoomResponse;
 import com.stayhub.room.dto.RoomStatusChangeRequest;
 import com.stayhub.room.entity.HousekeepingTaskStatus;
 import com.stayhub.room.entity.RoomStatus;
@@ -98,6 +99,61 @@ class RoomApiRoleTest {
 				.andExpect(jsonPath("$.message").value(FORBIDDEN_MESSAGE));
 
 		assertThat(roomRepository.count()).isEqualTo(before);
+	}
+
+	@Test
+	@DisplayName("청소 담당은 객실을 등록할 수 없고, 객실 수도 그대로다")
+	void cleaningCannotCreateRoom() throws Exception {
+		long before = roomRepository.count();
+
+		mockMvc.perform(post("/api/rooms").session(sessionOf(UserRole.CLEANING))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"roomNumber":"ROLE-102","roomType":"싱글","basePrice":50000,"maxOccupancy":1}
+								"""))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.message").value(FORBIDDEN_MESSAGE));
+
+		assertThat(roomRepository.count()).isEqualTo(before);
+	}
+
+	@Test
+	@DisplayName("청소 담당은 객실을 수정할 수 없고, 값도 그대로다")
+	void cleaningCannotUpdateRoom() throws Exception {
+		Long roomId = createRoom();
+		RoomResponse before = roomService.getDetail(roomId);
+
+		mockMvc.perform(put("/api/rooms/{id}", roomId).session(sessionOf(UserRole.CLEANING))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"roomNumber":"ROLE-999","roomType":"스위트","basePrice":99000,"maxOccupancy":4}
+								"""))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.message").value(FORBIDDEN_MESSAGE));
+
+		assertThat(roomService.getDetail(roomId)).isEqualTo(before);
+	}
+
+	@Test
+	@DisplayName("청소 담당은 객실 상태는 바꿀 수 있고, 프런트는 객실을 수정할 수 있다")
+	void cleaningCanChangeStatusAndFrontCanUpdate() throws Exception {
+		Long roomId = createRoom();
+
+		mockMvc.perform(put("/api/rooms/{id}/status", roomId).session(sessionOf(UserRole.CLEANING))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"previousStatus":"VACANT","newStatus":"CLEANING_NEEDED","changeReason":"체크아웃"}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("CLEANING_NEEDED"));
+
+		mockMvc.perform(put("/api/rooms/{id}", roomId).session(sessionOf(UserRole.FRONT))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"roomNumber":"ROLE-201","roomType":"더블","basePrice":60000,"maxOccupancy":2}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.roomType").value("더블"));
 	}
 
 	@Test

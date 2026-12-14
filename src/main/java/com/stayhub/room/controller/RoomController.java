@@ -38,6 +38,7 @@ import org.springframework.web.bind.annotation.SessionAttribute;
  * 유형 ②(업무 상태 있음) 테이블이라 DELETE API 는 없습니다.
  *
  * <p><b>역할 확인</b> — 이 API를 부르는 화면은 객실 현황 보드(SCR-ROM-01: 호스트·프런트·청소)·청소 스케줄(SCR-ROM-05: 청소·프런트)·예약 등록(SCR-RSV-03: 호스트·프런트)입니다. 화면목록정의서의 접근 권한을 합쳐 호스트·프런트·청소만 허용하고, 아니면 403입니다.
+ * 등록·수정은 호스트·프런트만 할 수 있습니다. 청소 담당은 조회와 상태 변경만 합니다(총괄 결정 12/14).
  * 기능 정의서 권한에 있는 관리 스태프는 대시보드만 쓰기로 정해서(11/10 결정, {@code AdminMenu}) 뺍니다.
  */
 @RestController
@@ -46,6 +47,9 @@ public class RoomController {
 
 	/** 이 API를 부를 수 있는 역할. 클래스 설명의 화면들 접근 권한을 합친 것입니다. */
 	private static final Set<UserRole> ALLOWED_ROLES = EnumSet.of(UserRole.HOST, UserRole.FRONT, UserRole.CLEANING);
+
+	/** 객실을 등록·수정할 수 있는 역할. 청소 담당은 조회와 상태 변경만 합니다(총괄 결정 12/14). */
+	private static final Set<UserRole> EDIT_ROLES = EnumSet.of(UserRole.HOST, UserRole.FRONT);
 
 	private final RoomService roomService;
 
@@ -58,7 +62,7 @@ public class RoomController {
 			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
 			@RequestParam(defaultValue = "0") int page
 	) {
-		requireRole(loginUser);
+		requireRole(loginUser, ALLOWED_ROLES);
 		return ApiResponse.success(roomService.getList(page));
 	}
 
@@ -67,7 +71,7 @@ public class RoomController {
 			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
 			@PathVariable Long id
 	) {
-		requireRole(loginUser);
+		requireRole(loginUser, ALLOWED_ROLES);
 		return ApiResponse.success(roomService.getDetail(id));
 	}
 
@@ -76,7 +80,7 @@ public class RoomController {
 			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser,
 			@Valid @RequestBody RoomCreateRequest request
 	) {
-		requireRole(loginUser);
+		requireRole(loginUser, EDIT_ROLES);
 		RoomResponse response = roomService.create(request);
 		return ApiResponse.success(response);
 	}
@@ -87,7 +91,7 @@ public class RoomController {
 			@PathVariable Long id,
 			@Valid @RequestBody RoomUpdateRequest request
 	) {
-		requireRole(loginUser);
+		requireRole(loginUser, EDIT_ROLES);
 		return ApiResponse.success(roomService.update(id, request));
 	}
 
@@ -97,13 +101,13 @@ public class RoomController {
 			@Valid @RequestBody RoomStatusChangeRequest request,
 			@SessionAttribute(LoginUser.SESSION_KEY) LoginUser loginUser
 	) {
-		requireRole(loginUser);
+		requireRole(loginUser, ALLOWED_ROLES);
 		return ApiResponse.success(roomService.changeStatus(id, request, loginUser.userId()));
 	}
 
-	/** {@link #ALLOWED_ROLES}에 없는 역할이면 403 "권한이 없습니다." */
-	private void requireRole(LoginUser loginUser) {
-		if (!ALLOWED_ROLES.contains(loginUser.role())) {
+	/** 넘겨받은 역할 목록에 없는 역할이면 403 "권한이 없습니다." */
+	private void requireRole(LoginUser loginUser, Set<UserRole> allowedRoles) {
+		if (!allowedRoles.contains(loginUser.role())) {
 			throw new ForbiddenException("권한이 없습니다.");
 		}
 	}

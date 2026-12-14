@@ -79,6 +79,17 @@ class AdminPageTest {
 	}
 
 	@Test
+	@DisplayName("채널 연동 설정(v2)은 메뉴에 없고, 동기화 로그는 남아 있다")
+	void channelSettingIsNotInMenu() throws Exception {
+		mockMvc.perform(get("/admin").session(sessionOf(UserRole.HOST)))
+				.andExpect(content().string(Matchers.not(Matchers.containsString("채널 연동 설정"))))
+				.andExpect(content().string(Matchers.not(Matchers.containsString("/admin/channels\""))))
+				.andExpect(content().string(Matchers.containsString("동기화 로그")));
+
+		assertThat(menusOf(UserRole.HOST)).contains(AdminMenu.CHANNEL_SYNC_LOG);
+	}
+
+	@Test
 	@DisplayName("CLEANING 은 객실 현황·청소 스케줄만 보이고, 다른 메뉴는 HTML 에 없다")
 	void cleaningSeesOnlyRoomMenus() throws Exception {
 		assertThat(menusOf(UserRole.CLEANING)).containsExactly(AdminMenu.ROOM_BOARD, AdminMenu.HOUSEKEEPING);
@@ -90,10 +101,10 @@ class AdminPageTest {
 	}
 
 	@Test
-	@DisplayName("화면이 아직 없는 메뉴 주소는 준비 중 화면, 가이드북은 목록 화면")
+	@DisplayName("화면이 아직 없는 /admin 주소는 HOST 에게 준비 중 화면, 가이드북은 목록 화면")
 	void notYetBuiltMenuShowsReady() throws Exception {
 		MockHttpSession host = sessionOf(UserRole.HOST);
-		// 예시 주소는 아직 화면이 없는 메뉴. /admin/payments(SCR-PAY-01)·/admin/messages(SCR-COM-01) 가 생겨서 바꿈
+		// 화면이 없는 메뉴는 이제 없습니다. /admin/channels(SCR-CHN-01)는 v2 라 메뉴에서 빠져 메뉴 밖 주소(HOST 만)가 됐습니다
 		mockMvc.perform(get("/admin/channels").session(host))
 				.andExpect(status().isOk())
 				.andExpect(view().name("admin/ready"));
