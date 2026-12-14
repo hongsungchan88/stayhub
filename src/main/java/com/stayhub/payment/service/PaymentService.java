@@ -133,10 +133,16 @@ public class PaymentService {
 		return PaymentResponse.from(paymentRepository.save(payment));
 	}
 
-	/** 수정. 수수료·실매출은 바뀐 금액·채널로 다시 계산합니다. 없는 항목이거나 없는 예약이거나 없는 채널이면 BusinessException. */
+	/**
+	 * 수정. 수수료·실매출은 바뀐 금액·채널로 다시 계산합니다. 없는 항목이거나 없는 예약이거나 없는 채널이면 BusinessException.
+	 * 결제 완료(COMPLETED) 상태의 결제만 고칠 수 있습니다. 환불 요청·환불 완료·부분 환불·결제 실패는 반려합니다(총괄 결정 2026-12-11).
+	 */
 	@Transactional
 	public PaymentResponse update(Long id, PaymentUpdateRequest request) {
 		Payment payment = findOrThrow(id);
+		if (payment.getPaymentStatus() != PaymentStatus.COMPLETED) {
+			throw new BusinessException("결제 완료 상태의 결제만 수정할 수 있습니다.");
+		}
 		checkReservationExists(request.reservationId());
 		BigDecimal commissionAmount = calculateCommission(request.channelId(), request.paymentAmount());
 

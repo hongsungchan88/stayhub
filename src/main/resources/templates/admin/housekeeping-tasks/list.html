@@ -9,6 +9,7 @@
     [작업 등록] → 팝업 → POST /api/housekeeping-tasks. 1차는 담당자가 직접 배정합니다(자동 배정은 v2).
       담당 스태프 미배정·일정 중복·재배정은 서버가 [관리자 알림] 로그로 남깁니다.
     [재배정]   → 같은 팝업에 지금 값을 채워 → PUT /api/housekeeping-tasks/{id} (재배정 여부 체크)
+                 배정됨 작업에만 보입니다. 진행 중·완료 작업은 서버가 수정을 막아서 버튼을 숨깁니다.
     [작업 시작]·[작업 완료] → 확인 팝업 → PUT /api/housekeeping-tasks/{id}/status
       청소 작업이면 서버가 객실 상태도 함께 바꿉니다(청소 필요 → 청소 중 → 빈방). 객실 상태가 맞지 않으면 반려 문구가 팝업 위에 뜹니다.
 
@@ -198,7 +199,7 @@
         const start = next
           ? `<button type="button" class="btn btn-outline-primary btn-xs" onclick="openStatusModal(${t.id})">${next.button}</button> `
           : '';
-        const reassign = t.status !== 'COMPLETED'
+        const reassign = t.status === 'SCHEDULED'
           ? `<button type="button" class="btn btn-outline-secondary btn-xs" onclick="openTaskModal(${t.id})">재배정</button>`
           : '';
         return start + reassign;

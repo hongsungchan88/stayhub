@@ -271,7 +271,11 @@ class AdditionalChargeServiceTest {
 				.isInstanceOf(BusinessException.class)
 				.hasMessage("결제 완료 상태의 결제에만 합산할 수 있습니다.");
 
+		// 정산된 추가 요금은 정산을 취소한 뒤 고칩니다(총괄 결정 2026-12-11). 결제가 환불된 뒤에도 취소·수정할 수 있습니다
 		paymentService.refund(paymentId);
+		AdditionalChargeResponse cancelled = additionalChargeService.update(merged.id(), new AdditionalChargeUpdateRequest(
+				reservationId, AdditionalChargeType.MINIBAR, "생수 2병", new BigDecimal("4000.00"), true, paymentId, false));
+		assertThat(cancelled.isSettled()).isFalse();
 		AdditionalChargeResponse edited = additionalChargeService.update(merged.id(), new AdditionalChargeUpdateRequest(
 				reservationId, AdditionalChargeType.MINIBAR, "생수 3병", new BigDecimal("6000.00"), true, paymentId, true));
 		assertThat(edited.description()).isEqualTo("생수 3병");
