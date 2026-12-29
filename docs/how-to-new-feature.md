@@ -15,7 +15,7 @@ git pull
 git switch -c feature-{코드}-{작업명}
 ```
 
-예) 객실 기능이면 `feature-rom-room`. 코드는 README "## 담당" 표를 보세요.
+예) 객실 기능이면 `feature-rom-room`. 코드는 docs/team-guide.md "담당" 표를 보세요.
 
 ### 먼저 — 내 테이블이 어느 유형인지 확인하기
 
