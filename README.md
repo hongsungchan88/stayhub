@@ -1,111 +1,102 @@
 # stayhub
 
-호텔 CMS(웹사이트 콘텐츠 관리) + PMS(객실·예약 관리) 통합 관리 시스템
+중소형 숙박업소가 **객실·예약 관리(PMS)**와 **홈페이지 콘텐츠 관리(CMS)**를 한곳에서 하도록 만든 통합 관리 시스템입니다.
 
-- **기간** 2026.09 ~ 12 (개발 마감 11월 말, 최종 제출 12/25)
-- **팀** 4명 (10/12부터) · 창업 동아리 팀 프로젝트
-- **정기 회의** 매주 화요일 30분 (제출물은 전날 월요일까지)
+- **기간** 2026.09 ~ 2026.12
+- **팀** 창업 동아리 4명 (총괄 1, 기능 담당 3)
+- **결과** 관리자·게스트 화면 29개 구현, 교내 시제품 전시회 시연(2026.12.1~3)
+- **기술** Java 21 · Spring Boot 3.5 · Spring Data JPA · MySQL 8.4 · Thymeleaf · AdminLTE · GitHub Actions
 
-## 담당
+학습·시연용 프로젝트이며 실제로 운영한 서비스는 아닙니다. 결제는 상태만 처리하고(PG 연동 없음), 외부 예약 채널은 모의 데이터, 이메일·알림은 서버 로그로 대신합니다.
 
-| 담당 | 영역 | 브랜치 코드 |
-| --- | --- | --- |
-| 팀원 A | 계정·통계·시스템 | `acc` `sta` `sys` |
-| 팀원 B | 예약·채널 | `rsv` `chn` `gst` |
-| 팀원 C | 객실·결제 | `rom` `pay` |
-| 총괄 | 콘텐츠·커뮤니케이션 | `cms` `com` `gst` |
+## 화면
 
-> `gst`는 게스트 영역 화면(SCR-GST-01~05)입니다. 팀원 B·총괄이 나눠 맡습니다.
+화면 속 예약자와 숙소는 모두 시연용 가상 데이터입니다.
 
-## 폴더 구조
+| 게스트 숙소 소개 | 게스트 예약하기 |
+| --- | --- |
+| ![게스트 숙소 소개 화면](docs/images/screens/guest-home.jpg) | ![날짜와 인원으로 빈 객실을 조회하는 화면](docs/images/screens/guest-booking.jpg) |
 
-- `docs/practice/` — 첫 PR 연습용
-- `publishing/` — 정적 화면 (HTML/CSS)
-- 루트 — Spring Boot 프로젝트 (생성 완료)
+| 관리자 대시보드 | 예약 목록 |
+| --- | --- |
+| ![가동률, 채널별 예약, 매출 그래프가 있는 대시보드](docs/images/screens/admin-dashboard.jpg) | ![예약 검색과 예약 목록 화면](docs/images/screens/admin-reservations.jpg) |
 
-## 개발 규칙
+| 객실 현황 보드 | 결제 / 환불 내역 |
+| --- | --- |
+| ![객실별 상태를 보여 주는 현황 보드](docs/images/screens/admin-rooms.jpg) | ![결제 상태와 환불 요청 버튼이 있는 결제 내역 화면](docs/images/screens/admin-payments.jpg) |
 
-- **브랜치** `main` / `feature-{코드}-{작업명}` — 예: `feature-rsv-checkin`
-- **커밋** `[도메인] 작업내용` — 예: `[RSV] 예약 목록 검색 조건 추가`
-- **병합** main 직접 push 금지. feature → PR → **자동 테스트(gradle-test) 통과** → 총괄 승인 → Squash merge → 브랜치 삭제
-- 머지 전에 PR 화면의 **[Update branch]** 를 눌러 최신 main을 반영하세요(누르면 테스트가 다시 돕니다). 실패하면 [PR 테스트(CI)](docs/troubleshooting.md#pr-테스트ci) 참고
-- **PR 본문** 무엇을 / 왜 / 확인한 것 / 관련 기능ID 4항목 필수. 변경 파일 20개 이하
-- PR 본문에 본인 말로 동작을 설명하지 못하면 머지하지 않습니다
-- **금지** main 직접 push · `git push -f` · 남의 도메인 파일 임의 수정
-- **커밋 제외** DB 접속정보, `application-local.yml`, 빌드 결과물, 10MB 초과 파일
+## 주요 기능
 
-## 막혔을 때
+- **예약** 등록·변경·취소·노쇼, 체크인/체크아웃, 특별 요청, 모의 채널 예약 가져오기
+- **객실** 현황 보드, 상태 이력, 청소 일정 배정
+- **결제** 결제·환불, 추가 요금 정산, 세금계산서·영수증 상태 관리, 채널 수수료
+- **콘텐츠** 숙소 소개·사진, 가이드북, 게스트 예약 페이지, 통합 인박스
+- **통계·계정** 가동률·채널·매출 대시보드와 CSV, 직원 계정과 역할별 접근 제어
 
-먼저 [docs/troubleshooting.md](docs/troubleshooting.md)에서 같은 에러가 있는지 찾아보세요.
+## 역할
 
-같은 문제로 **30분**을 넘겼으면 바로 총괄에게 연락하세요. 혼자 세 시간 붙잡는 것이 팀에 더 손해입니다. 연락할 때 아래 세 가지를 함께 보내주세요.
+| 담당 | 맡은 부분 |
+| --- | --- |
+| **총괄 ([hongsungchan88](https://github.com/hongsungchan88))** | 설계 규칙·참고 구현, 로그인·세션, 예약 중복 방지와 결제 상태 전이의 기본 구조, 게스트 화면·공개 API, 통합 인박스, CI, PR 검토 |
+| 팀원 A | 회원가입·직원 계정, 통계 대시보드, 숙소 소개 편집 |
+| 팀원 B | 예약 기능과 화면, 체크인/체크아웃, 모의 채널, 내 예약 조회 |
+| 팀원 C | 객실·청소, 결제·환불, 추가 요금, 세금계산서 |
 
-1. 실행한 명령어
-2. 에러 메시지 전문 (스크린샷보다 텍스트)
-3. `git status` 출력
+구현과 검토에 AI 도구(Claude)를 사용했습니다. 설계 규칙을 먼저 정해 두었고, PR 본문에는 작성자가 동작을 본인 말로 설명하도록 했습니다.
 
-## 가이드
+## 문제 해결
 
-- 팀 Git 매뉴얼 — [첫 PR 연습 순서](docs/practice/README.md) · [Git 문제 해결](docs/troubleshooting.md#git)
-- API 명세서 — [docs/api-spec.md](docs/api-spec.md)
-- 4인 팀 작업 분담표 — <링크>
-- 주간 회의록 양식 — <링크>
+### 1. 같은 객실의 동시 예약
 
-## 기술 스택
+두 요청이 동시에 겹침 검사를 통과하면 같은 날짜에 예약이 두 건 생깁니다. 새 예약끼리는 서로 충돌할 행이 없어서, 예약에 `@Version`을 붙이는 것만으로는 막을 수 없습니다.
 
-**JDK 21 / Spring Boot 3.5.16 / Gradle 8.14.5 / MySQL 8.4** · JPA · Thymeleaf
+그래서 두 요청이 함께 보는 **객실**의 버전을 예약할 때 강제로 올렸습니다. 먼저 커밋한 요청만 성공하고 나머지는 409를 받습니다.
 
-버전은 고정입니다. 다른 버전을 설치하거나, IntelliJ가 띄우는 Gradle·플러그인
-업그레이드 제안을 수락하지 마세요. 한 명만 올려도 그 사람 빌드가 깨집니다.
-변경이 필요하면 정기 회의 안건으로 올려주세요.
+```java
+// RoomRepository
+@Lock(LockModeType.OPTIMISTIC_FORCE_INCREMENT)
+Optional<Room> findForReservationById(Long id);
+```
+
+- **검증** 두 요청이 모두 겹침 검사를 통과한 상황을 만들어 하나만 커밋되는지 확인합니다. ([ReservationConcurrencyTest](src/test/java/com/stayhub/reservation/ReservationConcurrencyTest.java))
+- **한계** 날짜가 겹치지 않아도 같은 객실에 동시에 예약하면 한쪽이 실패합니다. 자동 재시도는 없습니다.
+
+### 2. 흩어지기 쉬운 결제 상태 검사
+
+환불이 끝난 결제가 다시 바뀌지 않도록, 허용하는 상태 변화를 [`PaymentStatus.canChangeTo`](src/main/java/com/stayhub/payment/entity/PaymentStatus.java) 한 곳에서만 정했습니다. 환불과 환불 거절이 동시에 들어오면 `@Version`으로 하나만 반영합니다. ([PaymentConcurrencyTest](src/test/java/com/stayhub/payment/PaymentConcurrencyTest.java))
+
+### 3. 공통 설정 덮어쓰기 사고
+
+한 PR이 공통 설정 파일을 예전 버전으로 덮어써 관리자 화면의 로그인 확인이 빠진 채 머지됐습니다. [#38](https://github.com/hongsungchan88/stayhub/pull/38)에서 복구하고, 공통 파일은 줄만 추가하는 규칙을 세웠습니다. 이후 모든 PR에서 전체 테스트를 돌리고 통과해야 머지되도록 [CI](.github/workflows/test.yml)를 걸었습니다.
+
+## 설계에서 정한 것
+
+- **인증** 세션과 인터셉터로 처리하고, 로그인할 때 세션을 새로 발급하며 계정당 1세션만 유지합니다. 서버가 여러 대가 되면 공용 세션 저장소가 필요합니다.
+- **연관관계** 다른 테이블은 `Long` ID로만 참조하고 조인은 JPQL로 씁니다. 도메인끼리 엔티티가 얽히는 것과 지연 로딩 예외를 피하려는 선택입니다.
+- **팀 규약** 가이드북 기능 하나를 먼저 완성해 참고 구현으로 두고, 나머지 기능은 같은 구조로 만들었습니다.
 
 ## 실행 방법
 
-처음 받았다면 아래 3단계를 순서대로 하세요. 끝나면 브라우저에 성공 화면이 뜹니다.
+JDK 21과 MySQL 8.4가 필요합니다.
 
-### 1. 데이터베이스 만들기
+1. 데이터베이스를 만듭니다. 테이블은 실행할 때 자동으로 생깁니다.
 
-MySQL에 접속해 `stayhub` 데이터베이스를 만듭니다.
+   ```sql
+   CREATE DATABASE stayhub DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   ```
 
-```sql
-CREATE DATABASE stayhub DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
+2. `src/main/resources/application-local.yml.example`을 같은 폴더에 `application-local.yml`로 복사하고 DB 비밀번호를 채웁니다. 이 파일은 커밋되지 않습니다.
 
-테이블은 만들지 않아도 됩니다. 애플리케이션이 실행되면서 자동으로 생성합니다.
+3. 실행한 뒤 <http://localhost:8080> 을 엽니다. Windows 명령 프롬프트에서는 `gradlew bootRun`입니다.
 
-### 2. application-local.yml 작성하기
+   ```bash
+   ./gradlew bootRun
+   ```
 
-`src/main/resources/application-local.yml.example` 파일을 같은 폴더에 복사한 뒤,
-이름을 `application-local.yml` 로 바꾸고 비밀번호를 본인 것으로 채웁니다.
+처음에는 "준비 중인 숙소입니다."가 나오는 것이 정상입니다. 화면을 데이터가 있는 상태로 보려면 [시연 데이터 안내](docs/demo/README.md)를 따라 하세요. 실행이 안 되면 [문제 해결 문서](docs/troubleshooting.md)를 보세요.
 
-```yaml
-spring:
-  datasource:
-    url: jdbc:mysql://localhost:3306/stayhub?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
-    username: root
-    password: 본인이 MySQL 설치할 때 정한 비밀번호
-```
+## 문서
 
-이 파일은 `.gitignore` 에 등록돼 있어 커밋되지 않습니다.
-**이 단계를 건너뛰면 실행할 때 `Failed to configure a DataSource` 오류가 납니다.**
-
-### 3. 실행하기
-
-```bash
-./gradlew bootRun
-```
-
-Windows 명령 프롬프트에서는 `gradlew bootRun` 입니다.
-처음 실행하면 Gradle과 라이브러리를 내려받느라 몇 분 걸립니다.
-
-실행된 뒤 브라우저에서 <http://localhost:8080> 을 열어
-게스트용 **숙소 소개** 화면이 보이면 끝입니다. 숙소를 아직 게시하지 않았다면 "준비 중인 숙소입니다." 가 나오는 게 정상입니다.
-
-DB 에 연결하지 못하면 서버가 아예 뜨지 않고 콘솔에 오류가 찍힙니다. 아래를 순서대로 확인해 보세요.
-
-1. MySQL이 실행 중인가요?
-2. `stayhub` 데이터베이스를 만들었나요?
-3. `src/main/resources/application-local.yml` 파일을 만들었나요?
-4. 그 파일의 비밀번호가 MySQL 설치할 때 정한 비밀번호와 같나요?
-
-30분 넘게 막히면 총괄에게 연락하세요.
+- [API 명세서](docs/api-spec.md)
+- [새 기능 작성 가이드](docs/how-to-new-feature.md) · [새 화면 작성 가이드](docs/how-to-new-screen.md)
+- [팀 개발 규칙](docs/team-guide.md)
